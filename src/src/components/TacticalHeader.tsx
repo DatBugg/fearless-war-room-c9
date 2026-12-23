@@ -84,11 +84,11 @@ export function TacticalHeader({
             <span
               className={`rounded-md px-1.5 py-0.5 font-mono-num text-[10px] font-bold ${
                 activeTab === 'simulator'
-                  ? 'bg-slate-950/20 text-slate-950'
+                  ? 'bg-slate-950/25 text-slate-950'
                   : 'bg-amber-500/15 text-amber-300'
               }`}
             >
-              G{currentGameNumber} · {burnedCount}🔒
+              G{currentGameNumber} · {burnedCount} LOCKED
             </span>
           </button>
           <button

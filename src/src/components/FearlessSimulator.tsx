@@ -161,12 +161,18 @@ export function FearlessSimulator({
     ).slice(0, 4);
   }, [activeStep, blueTeam, redTeam, currentGame, burnedSet, champions, champMap]);
 
-  const usedInCurrent = useMemo(() => {
-    const s = new Set<string>();
-    currentGame.actions.forEach((a) => {
-      if (a) s.add(a);
+  const { bannedInCurrent, pickedInCurrent, usedInCurrent } = useMemo(() => {
+    const banned = new Set<string>();
+    const picked = new Set<string>();
+    const used = new Set<string>();
+    DRAFT_SEQUENCE.forEach((step) => {
+      const champ = currentGame.actions[step.index];
+      if (!champ) return;
+      used.add(champ);
+      if (step.kind === 'ban') banned.add(champ);
+      else picked.add(champ);
     });
-    return s;
+    return { bannedInCurrent: banned, pickedInCurrent: picked, usedInCurrent: used };
   }, [currentGame]);
 
   const filteredChampions = useMemo(() => {
@@ -471,8 +477,9 @@ export function FearlessSimulator({
             <div className="grid max-h-[260px] grid-cols-5 gap-2 overflow-y-auto pr-1 sm:grid-cols-6 md:grid-cols-7">
               {filteredChampions.map((c) => {
                 const isBurned = burnedSet.has(c.name);
-                const isUsed = usedInCurrent.has(c.name);
-                const disabled = !activeStep || isBurned || isUsed;
+                const isBanned = bannedInCurrent.has(c.name);
+                const isPicked = pickedInCurrent.has(c.name);
+                const disabled = !activeStep || isBurned || usedInCurrent.has(c.name);
                 return (
                   <button
                     key={c.name}
@@ -490,8 +497,15 @@ export function FearlessSimulator({
                       name={c.name}
                       size="md"
                       locked={isBurned}
-                      banned={isUsed}
-                      className={!disabled ? 'group-hover:border-[#00AEEF]' : ''}
+                      banned={isBanned}
+                      dimmed={isPicked}
+                      className={
+                        isPicked
+                          ? 'ring-2 ring-emerald-400/70'
+                          : !disabled
+                            ? 'group-hover:border-[#00AEEF]'
+                            : ''
+                      }
                     />
                     <span className="mt-1 w-full truncate text-center text-[10px] font-medium text-slate-300">
                       {c.name}
@@ -596,12 +610,12 @@ export function FearlessSimulator({
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Left 6 Cols: Early/Mid/Late Power Curve */}
         <div className="glass-card rounded-2xl p-5 lg:col-span-6">
-          <div className="flex items-center justify-between">
-            <h3 className="flex items-center gap-2 font-display text-base font-bold tracking-wide text-white uppercase">
-              <TrendingUp className="h-4 w-4 text-[#00AEEF]" />
-              Match Evolution Forecast (Early · Mid · Late)
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="flex items-center gap-2 font-display text-sm font-bold tracking-wide text-white uppercase sm:text-base">
+              <TrendingUp className="h-4 w-4 shrink-0 text-[#00AEEF]" />
+              Match Evolution Forecast
             </h3>
-            <div className="flex items-center gap-3 text-[11px] font-bold">
+            <div className="flex shrink-0 items-center gap-3 whitespace-nowrap text-[11px] font-bold">
               <span className="text-[#00AEEF]">● {blueTeam.name}</span>
               <span className="text-rose-400">● {redTeam.name}</span>
             </div>
@@ -680,9 +694,13 @@ export function FearlessSimulator({
                 Points to Improve / Exploit
               </div>
               <div className="mt-2 space-y-1.5 text-xs text-amber-100">
-                {forecast.improvementPoints.map((pt, i) => (
-                  <div key={i}>• {pt}</div>
-                ))}
+                {forecast.improvementPoints.length > 0 ? (
+                  forecast.improvementPoints.map((pt, i) => <div key={i}>• {pt}</div>)
+                ) : (
+                  <span className="text-slate-500">
+                    Lock 2+ picks to generate live draft improvement &amp; counter-strategy callouts.
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -697,7 +715,7 @@ export function FearlessSimulator({
               Enemy Comfort Cliff &amp; Role Pinching — {opponent.name}
             </h3>
             <p className="text-xs text-slate-400">
-              Visual status of each opponent player&apos;s top 5 comfort picks (🔒 = Fearless burned across prior games)
+              Visual status of each opponent player&apos;s top 5 comfort picks (Lock icon = Fearless burned in prior games)
             </p>
           </div>
         </div>
@@ -734,14 +752,17 @@ export function FearlessSimulator({
               <div className="mt-3 flex items-center gap-1.5">
                 {st.player.pool.slice(0, 5).map((c) => {
                   const isBurned = burnedSet.has(c.champ);
-                  const isBannedOrPicked = !isBurned && usedInCurrent.has(c.champ);
+                  const isBanned = !isBurned && bannedInCurrent.has(c.champ);
+                  const isPicked = !isBurned && pickedInCurrent.has(c.champ);
                   return (
                     <div key={c.champ} title={`${c.champ} (${c.games}g, ${Math.round(c.wr * 100)}% WR)`}>
                       <ChampionAvatar
                         name={c.champ}
                         size="sm"
                         locked={isBurned}
-                        banned={isBannedOrPicked}
+                        banned={isBanned}
+                        dimmed={isPicked}
+                        className={isPicked ? 'ring-2 ring-emerald-400/70' : ''}
                       />
                     </div>
                   );

@@ -649,43 +649,55 @@ export function MatchReplayPlayer({ replays }: MatchReplayPlayerProps) {
                   );
                 })}
 
-                {/* 10 Live Champion Portrait Tokens */}
-                {replay.players.map((p) => {
-                  const pos = interpolatePos(p.track, currentSec);
-                  const { sx, sy } = toSvg(pos.x, pos.y);
-                  const isTracked = selectedPlayerIds.includes(p.id);
-                  const isDead = deadNames.has(p.name);
-                  const ring = p.side === 'blue' ? '#00AEEF' : '#F43F5E';
-                  return (
-                    <g
-                      key={p.id}
-                      transform={`translate(${sx}, ${sy})`}
-                      onClick={() => togglePlayerPath(p.id)}
-                      className="cursor-pointer"
-                    >
-                      {isTracked && (
-                        <circle r={19} fill="none" stroke="#FBBF24" strokeWidth="2.2" strokeDasharray="4 2" />
-                      )}
-                      <circle r={15.5} fill="#070B12" stroke={ring} strokeWidth="2.5" />
-                      <image
-                        href={getChampionIconUrl(p.champ)}
-                        x={-14}
-                        y={-14}
-                        width={28}
-                        height={28}
-                        clipPath={`url(#clip-${p.id})`}
-                        opacity={isDead ? 0.35 : 1}
-                      />
-                      {isDead && (
-                        <g stroke="#F43F5E" strokeWidth="2.8" strokeLinecap="round">
-                          <line x1={-6} y1={-6} x2={6} y2={6} />
-                          <line x1={6} y1={-6} x2={-6} y2={6} />
-                        </g>
-                      )}
-                      <title>{`${p.name} (${p.champ}) — Click to toggle path trail`}</title>
-                    </g>
-                  );
-                })}
+                {/* 10 Live Champion Portrait Tokens (with anti-overlap spiral offset at fountain/clusters) */}
+                {(() => {
+                  const placed: { sx: number; sy: number }[] = [];
+                  return replay.players.map((p) => {
+                    const pos = interpolatePos(p.track, currentSec);
+                    let { sx, sy } = toSvg(pos.x, pos.y);
+                    // Nudge overlapping tokens (e.g. multiple players at fountain) cleanly apart
+                    const overlapCount = placed.filter((q) => Math.hypot(q.sx - sx, q.sy - sy) < 20).length;
+                    if (overlapCount > 0) {
+                      const angle = overlapCount * 1.45;
+                      const radius = 14 + overlapCount * 4;
+                      sx = Math.max(18, Math.min(SVG_SIZE - 18, sx + Math.cos(angle) * radius));
+                      sy = Math.max(18, Math.min(SVG_SIZE - 18, sy + Math.sin(angle) * radius));
+                    }
+                    placed.push({ sx, sy });
+                    const isTracked = selectedPlayerIds.includes(p.id);
+                    const isDead = deadNames.has(p.name);
+                    const ring = p.side === 'blue' ? '#00AEEF' : '#F43F5E';
+                    return (
+                      <g
+                        key={p.id}
+                        transform={`translate(${sx}, ${sy})`}
+                        onClick={() => togglePlayerPath(p.id)}
+                        className="cursor-pointer"
+                      >
+                        {isTracked && (
+                          <circle r={19} fill="none" stroke="#FBBF24" strokeWidth="2.2" strokeDasharray="4 2" />
+                        )}
+                        <circle r={15.5} fill="#070B12" stroke={ring} strokeWidth="2.5" />
+                        <image
+                          href={getChampionIconUrl(p.champ)}
+                          x={-14}
+                          y={-14}
+                          width={28}
+                          height={28}
+                          clipPath={`url(#clip-${p.id})`}
+                          opacity={isDead ? 0.35 : 1}
+                        />
+                        {isDead && (
+                          <g stroke="#F43F5E" strokeWidth="2.8" strokeLinecap="round">
+                            <line x1={-6} y1={-6} x2={6} y2={6} />
+                            <line x1={6} y1={-6} x2={-6} y2={6} />
+                          </g>
+                        )}
+                        <title>{`${p.name} (${p.champ}) — Click to toggle path trail`}</title>
+                      </g>
+                    );
+                  });
+                })()}
               </svg>
             </div>
 

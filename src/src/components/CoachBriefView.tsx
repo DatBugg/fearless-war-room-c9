@@ -224,11 +224,16 @@ export function CoachBriefView({
           <p className="mt-0.5 text-xs text-slate-400">
             Locked out permanently from Games 1–{Math.max(1, curGame.gameNumber - 1)}
           </p>
-          <div className="mt-4 flex flex-wrap gap-1.5">
+          <div className="mt-4 flex flex-wrap gap-2">
             {burnedList.length > 0 ? (
               burnedList.map((c) => (
-                <div key={c} title={c}>
-                  <ChampionAvatar name={c} size="sm" locked />
+                <div
+                  key={c}
+                  className="flex items-center gap-1.5 rounded-lg border border-amber-500/25 bg-[#080E1A] pr-2 pl-1 py-1"
+                  title={c}
+                >
+                  <ChampionAvatar name={c} size="xs" locked />
+                  <span className="text-[11px] font-medium text-amber-100/90">{c}</span>
                 </div>
               ))
             ) : (

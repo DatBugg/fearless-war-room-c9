@@ -1,6 +1,9 @@
 # FEARLESS WAR ROOM — Cloud9 Kia Tactical Scouting & Draft Engine
 
-> Built for **Cloud9 x JetBrains: Sky's The Limit Hackathon 2026** (Category 2: League of Legends — Macro Scouting & Draft Management System).
+> Built for **Cloud9 x JetBrains: Sky's The Limit Hackathon 2026** (Category 2: League of Legends — Macro Scouting & Draft Management System + Bonus: Best AI-Powered Workflow Story).
+>
+> **Live Demo:** https://datbugg.github.io/fearless-war-room-c9/
+> **JetBrains Air + Junie Case Study:** [AI_SHOWCASE.md](AI_SHOWCASE.md) · **Junie PR:** [#1](https://github.com/DatBugg/fearless-war-room-c9/pull/1)
 
 ## What It Solves
 Professional League of Legends coaching staffs face two compounding bottlenecks in **Fearless Draft Bo3/Bo5** series:
