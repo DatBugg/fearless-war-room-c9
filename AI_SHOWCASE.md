@@ -25,8 +25,11 @@ Building a full-stack esports telemetry platform + interactive 2D replay engine 
    - Verified every rule invariant (20-step sequence, Fearless lockout vs. ban reset, CRITICAL pinch thresholds, heavy-AD armor warnings, GRID duo synergy detection) with an automated **Vitest** test suite (`fearlessEngine.test.ts`).
 3. **Iterative Visual Craft & Broadcast UI (TypeScript + React + Tailwind v4):**
    - Iterated rapidly from functional prototype → **Riot Data Dragon `16.24.1` champion portraits & splash art** → **broadcast color-graded Summoner's Rift tactical map** (`feColorMatrix` obsidian-sapphire styling) → **recall-aware fading comet-tail player pathing** (auto-breaking trails on `> 2,800`-unit Recall/Teleport jumps) → **live objective respawn timers** and **dynamic timestamped Coach Calls**.
-4. **JetBrains Tooling Integration (WebStorm / PyCharm / JetBrains Air & Junie):**
-   - Used JetBrains project structure, TypeScript/Python inspections, and AI-assisted code verification (Junie / JetBrains Air) to validate strict TypeScript types (`tsc -b`), refactor the replay interpolation & recall-break logic, and verify automated unit tests before deployment.
+4. **JetBrains Tooling Integration (JetBrains Air Cloud + AI Coding Agent Junie):**
+   - Connected `DatBugg/fearless-war-room-c9` directly to **JetBrains Air** (`air.jetbrains.cloud`) via the official JetBrains Air GitHub App with zero local IDE overhead.
+   - Delegated real feature + test engineering to **Junie** (`Add Replay Keyboard Shortcuts and Forecast Edge-Case Tests`: adding `Space` / `ArrowLeft` / `ArrowRight` / `R` playback controls to `MatchReplayPlayer.tsx` + edge-case Vitest specs for `forecastMatchEvolution`, verified via `npm test && npm run build`).
+
+![JetBrains Air running Junie cloud task on FEARLESS WAR ROOM](docs/jetbrains-air-junie.png)
 
 ---
 

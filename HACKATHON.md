@@ -38,8 +38,9 @@
 - [x] Registered on Devpost (`gonzagalante`) — Checkpoint 1 (Confirmed 2026-12-22)
 - [ ] GRID data access & JetBrains tool setup verified
 - [x] Approved architecture & product concept in `IDEAS.md` — Checkpoint 2 (Propuesta 1: FEARLESS WAR ROOM, 2026-12-22)
-- [ ] Working live web demo deployed + tested
-- [ ] Public GitHub repository with open-source license
+- [x] Working live web demo deployed + tested — https://datbugg.github.io/fearless-war-room-c9/
+- [x] Public GitHub repository with open-source license — https://github.com/DatBugg/fearless-war-room-c9 (MIT, 6/6 Vitest, zero raw GRID files)
+- [x] JetBrains IDE / Air / Junie real session & screenshots added to `AI_SHOWCASE.md` (JetBrains Air + Junie cloud task launched 2026-12-23, `docs/jetbrains-air-junie.png`)
 - [ ] Demo video (< 3 minutes, YouTube public/unlisted) via `/navigate-demo` + `/video-promotional`
 - [ ] Devpost writeup covering methodology + JetBrains/AI workflow story
 - [ ] Final Submit approved by user — Checkpoint 3
