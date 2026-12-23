@@ -1,0 +1,287 @@
+import { useEffect, useMemo, useState } from 'react';
+import type { ChampionMeta, GameDraftState, MatchReplay, ReplaysPayload, Side, WarRoomData } from './types/warroom';
+import {
+  DRAFT_SEQUENCE,
+  computeDraftRecommendations,
+  createEmptyGame,
+  getActiveStep,
+  getFearlessBurnedSet,
+} from './engine/fearlessEngine';
+import { TacticalHeader, type WarRoomTab } from './components/TacticalHeader';
+import { OpponentDossier } from './components/OpponentDossier';
+import { FearlessSimulator } from './components/FearlessSimulator';
+import { MatchReplayPlayer } from './components/MatchReplayPlayer';
+import { CoachBriefView } from './components/CoachBriefView';
+
+function buildEmptySeries(c9Id: string, oppId: string, c9Side: Side): GameDraftState[] {
+  const blueId = c9Side === 'blue' ? c9Id : oppId;
+  const redId = c9Side === 'blue' ? oppId : c9Id;
+  return [1, 2, 3, 4, 5].map((n) => createEmptyGame(n, blueId, redId));
+}
+
+export function App() {
+  const [data, setData] = useState<WarRoomData | null>(null);
+  const [replays, setReplays] = useState<MatchReplay[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [opponentId, setOpponentId] = useState<string>('');
+  const [regionFilter, setRegionFilter] = useState<string>('ALL');
+  const [c9Side, setC9Side] = useState<Side>('blue');
+  const [activeTab, setActiveTab] = useState<WarRoomTab>('dossier');
+  const [games, setGames] = useState<GameDraftState[]>([]);
+  const [currentGameIndex, setCurrentGameIndex] = useState<number>(0);
+
+  useEffect(() => {
+    Promise.all([
+      fetch('./data/warroom_analytics.json').then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json() as Promise<WarRoomData>;
+      }),
+      fetch('./data/replays_showcase.json')
+        .then((res) => (res.ok ? (res.json() as Promise<ReplaysPayload>) : { generatedAt: '', replays: [] }))
+        .catch(() => ({ generatedAt: '', replays: [] })),
+    ])
+      .then(([payload, replaysPayload]) => {
+        setData(payload);
+        setReplays(replaysPayload.replays || []);
+        const c9 = payload.teams.find((t) => t.id === payload.summary.cloud9TeamId) || payload.teams[0];
+        const defaultOpp =
+          payload.teams.find((t) => t.id !== c9.id && t.name.includes('LYON')) ||
+          payload.teams.find((t) => t.id !== c9.id && t.region === 'LCS') ||
+          payload.teams.find((t) => t.id !== c9.id)!;
+        setOpponentId(defaultOpp.id);
+        setGames(buildEmptySeries(c9.id, defaultOpp.id, 'blue'));
+      })
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : 'Failed to load GRID analytics');
+      });
+  }, []);
+
+  const champMap = useMemo(() => {
+    const m = new Map<string, ChampionMeta>();
+    data?.champions.forEach((c) => m.set(c.name, c));
+    return m;
+  }, [data]);
+
+  const c9 = useMemo(() => {
+    if (!data) return null;
+    return data.teams.find((t) => t.id === data.summary.cloud9TeamId) || data.teams[0];
+  }, [data]);
+
+  const opponent = useMemo(() => {
+    if (!data || !c9) return null;
+    return data.teams.find((t) => t.id === opponentId) || data.teams.find((t) => t.id !== c9.id) || c9;
+  }, [data, c9, opponentId]);
+
+  const burnedSet = useMemo(
+    () => (games.length ? getFearlessBurnedSet(games, currentGameIndex) : new Set<string>()),
+    [games, currentGameIndex],
+  );
+
+  if (error) {
+    return (
+      <div className="flex min-h-screen items-center justify-center p-6 text-center">
+        <div className="max-w-md rounded-xl border border-rose-500/40 bg-[#0E1624] p-6">
+          <h1 className="font-display text-lg font-bold text-rose-400">GRID Telemetry Unavailable</h1>
+          <p className="mt-2 text-xs text-slate-400">{error}</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!data || !c9 || !opponent || games.length === 0) {
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <div className="text-center">
+          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-[#00AEEF] border-t-transparent" />
+          <p className="mt-3 font-display text-sm tracking-wider text-slate-300 uppercase">
+            Loading GRID Pro Telemetry...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const handleSelectOpponent = (newId: string) => {
+    setOpponentId(newId);
+    setGames(buildEmptySeries(c9.id, newId, c9Side));
+    setCurrentGameIndex(0);
+  };
+
+  const handleRegionFilterChange = (region: string) => {
+    setRegionFilter(region);
+    const matching = data.teams.filter(
+      (t) => t.id !== c9.id && (region === 'ALL' || t.region === region),
+    );
+    if (matching.length > 0 && !matching.some((t) => t.id === opponent.id)) {
+      handleSelectOpponent(matching[0].id);
+    }
+  };
+
+  const handleToggleSide = () => {
+    const nextSide: Side = c9Side === 'blue' ? 'red' : 'blue';
+    setC9Side(nextSide);
+    setGames((prev) =>
+      prev.map((g, idx) =>
+        idx === currentGameIndex
+          ? {
+              ...g,
+              blueTeamId: nextSide === 'blue' ? c9.id : opponent.id,
+              redTeamId: nextSide === 'blue' ? opponent.id : c9.id,
+            }
+          : g,
+      ),
+    );
+  };
+
+  const handleCommitAction = (champName: string) => {
+    setGames((prev) => {
+      const next = [...prev];
+      const cur = { ...next[currentGameIndex], actions: [...next[currentGameIndex].actions] };
+      const step = getActiveStep(cur);
+      if (!step) return prev;
+      cur.actions[step.index] = champName;
+      next[currentGameIndex] = cur;
+      return next;
+    });
+  };
+
+  const handleUndo = () => {
+    setGames((prev) => {
+      const next = [...prev];
+      const cur = { ...next[currentGameIndex], actions: [...next[currentGameIndex].actions] };
+      for (let i = cur.actions.length - 1; i >= 0; i--) {
+        if (cur.actions[i]) {
+          cur.actions[i] = null;
+          break;
+        }
+      }
+      next[currentGameIndex] = cur;
+      return next;
+    });
+  };
+
+  const handleResetCurrentGame = () => {
+    setGames((prev) => {
+      const next = [...prev];
+      const cur = next[currentGameIndex];
+      next[currentGameIndex] = createEmptyGame(cur.gameNumber, cur.blueTeamId, cur.redTeamId);
+      return next;
+    });
+  };
+
+  const handleAutoStep = () => {
+    const cur = games[currentGameIndex];
+    const step = getActiveStep(cur);
+    if (!step) return;
+    const blueTeam = cur.blueTeamId === c9.id ? c9 : opponent;
+    const redTeam = cur.redTeamId === c9.id ? c9 : opponent;
+    const acting = step.side === 'blue' ? blueTeam : redTeam;
+    const other = step.side === 'blue' ? redTeam : blueTeam;
+    const recs = computeDraftRecommendations(
+      step,
+      cur,
+      burnedSet,
+      acting,
+      other,
+      data.champions,
+      champMap,
+    );
+    if (recs[0]) handleCommitAction(recs[0].champ);
+  };
+
+  /** Populates realistic Games 1-3 from both teams' actual GRID pools so judges see Game 4 Fearless Pinch immediately */
+  const handleLoadGame4Scenario = () => {
+    const fresh = buildEmptySeries(c9.id, opponent.id, c9Side);
+    const burned = new Set<string>();
+
+    for (let gIdx = 0; gIdx < 3; gIdx++) {
+      const g = fresh[gIdx];
+      const blueTeam = g.blueTeamId === c9.id ? c9 : opponent;
+      const redTeam = g.redTeamId === c9.id ? c9 : opponent;
+      for (const step of DRAFT_SEQUENCE) {
+        const acting = step.side === 'blue' ? blueTeam : redTeam;
+        const other = step.side === 'blue' ? redTeam : blueTeam;
+        const recs = computeDraftRecommendations(
+          step,
+          g,
+          burned,
+          acting,
+          other,
+          data.champions,
+          champMap,
+        );
+        if (recs[0]) {
+          g.actions[step.index] = recs[0].champ;
+        }
+      }
+      // Lock all 10 picks for Fearless
+      DRAFT_SEQUENCE.forEach((s) => {
+        if (s.kind === 'pick' && g.actions[s.index]) {
+          burned.add(g.actions[s.index]!);
+        }
+      });
+    }
+
+    setGames(fresh);
+    setCurrentGameIndex(3); // Game 4 (30 champions permanently burned!)
+  };
+
+  return (
+    <div className="min-h-screen pb-12">
+      <TacticalHeader
+        data={data}
+        c9={c9}
+        opponent={opponent}
+        c9Side={c9Side}
+        regionFilter={regionFilter}
+        activeTab={activeTab}
+        burnedCount={burnedSet.size}
+        currentGameNumber={currentGameIndex + 1}
+        onSelectOpponent={handleSelectOpponent}
+        onRegionFilterChange={handleRegionFilterChange}
+        onToggleSide={handleToggleSide}
+        onTabChange={(tab) => {
+          setActiveTab(tab);
+          window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+        }}
+      />
+
+      <main className="mx-auto max-w-[1480px] px-4 pt-6 sm:px-6">
+        {activeTab === 'dossier' && (
+          <OpponentDossier
+            c9={c9}
+            opponent={opponent}
+            onStartSimulator={() => setActiveTab('simulator')}
+          />
+        )}
+        {activeTab === 'simulator' && (
+          <FearlessSimulator
+            c9={c9}
+            opponent={opponent}
+            champions={data.champions}
+            champMap={champMap}
+            games={games}
+            currentGameIndex={currentGameIndex}
+            onSelectGameIndex={setCurrentGameIndex}
+            onCommitAction={handleCommitAction}
+            onUndo={handleUndo}
+            onResetCurrentGame={handleResetCurrentGame}
+            onAutoStep={handleAutoStep}
+            onLoadGame4Scenario={handleLoadGame4Scenario}
+          />
+        )}
+        {activeTab === 'replay' && <MatchReplayPlayer replays={replays} />}
+        {activeTab === 'brief' && (
+          <CoachBriefView
+            c9={c9}
+            opponent={opponent}
+            games={games}
+            currentGameIndex={currentGameIndex}
+            champMap={champMap}
+          />
+        )}
+      </main>
+    </div>
+  );
+}
+export default App;
