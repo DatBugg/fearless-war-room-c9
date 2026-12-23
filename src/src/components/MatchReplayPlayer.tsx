@@ -271,6 +271,32 @@ export function MatchReplayPlayer({ replays }: MatchReplayPlayerProps) {
     return () => cancelAnimationFrame(raf);
   }, [playing, speed, replay]);
 
+  useEffect(() => {
+    if (!replay) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (
+        event.ctrlKey || event.altKey || event.metaKey ||
+        (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName)))
+      ) return;
+
+      if (event.key === ' ') {
+        event.preventDefault();
+        if (!event.repeat) setPlaying((prev) => !prev);
+      } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        const step = event.key === 'ArrowLeft' ? -15 : 15;
+        setCurrentSec((prev) => Math.max(0, Math.min(replay.durationSec, prev + step)));
+      } else if (event.key.toLowerCase() === 'r') {
+        event.preventDefault();
+        setPlaying(false);
+        setCurrentSec(0);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [replay]);
+
   if (!replay) {
     return (
       <div className="glass-card rounded-2xl p-8 text-center text-sm text-slate-400">
@@ -739,6 +765,9 @@ export function MatchReplayPlayer({ replays }: MatchReplayPlayerProps) {
                       />
                     ))}
                 </div>
+              </div>
+              <div className="mt-1 inline-flex rounded-full border border-slate-700/80 bg-[#080E1A] px-3 py-1 text-[10px] text-slate-400">
+                Space: play/pause · ←/→: ±15s · R: reset
               </div>
             </div>
           </div>
