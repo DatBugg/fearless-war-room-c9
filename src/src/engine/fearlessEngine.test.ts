@@ -162,4 +162,29 @@ describe('fearlessEngine', () => {
     expect(brief).toContain('FEARLESS WAR ROOM — 30-Second Coach Brief');
     expect(brief).toContain('Cloud9 Kia');
   });
+
+  it('returns a neutral forecast with no synergies or improvements for empty picks', () => {
+    const forecast = forecastMatchEvolution([], [], MOCK_C9, MOCK_OPP, CHAMP_MAP);
+
+    expect(forecast.bluePower).toEqual({ early: 50, mid: 50, late: 50 });
+    expect(forecast.redPower).toEqual({ early: 50, mid: 50, late: 50 });
+    expect(forecast.blueSynergies).toEqual([]);
+    expect(forecast.redSynergies).toEqual([]);
+    expect(forecast.improvementPoints).toEqual([]);
+    expect(forecast.evolutionSummary).toContain('Draft picks on both sides');
+  });
+
+  it('recommends an AD threat for a heavy AP blue composition', () => {
+    const forecast = forecastMatchEvolution(['Orianna', 'Azir', 'Rumble', 'Vi'], [], MOCK_C9, MOCK_OPP, CHAMP_MAP);
+
+    expect(forecast.improvementPoints).toContain('Cloud9 Kia: Too much magic damage (75% AP) — add an AD carry/bruiser.');
+    expect(forecast.bluePower).toEqual({ early: 68, mid: 95, late: 95 });
+    expect(forecast.redPower).toEqual({ early: 50, mid: 50, late: 50 });
+  });
+
+  it('does not flag magic damage below the heavy AP threshold', () => {
+    const forecast = forecastMatchEvolution(['Orianna', 'Azir', 'Vi'], [], MOCK_C9, MOCK_OPP, CHAMP_MAP);
+
+    expect(forecast.improvementPoints.some((point) => point.includes('Too much magic damage'))).toBe(false);
+  });
 });
