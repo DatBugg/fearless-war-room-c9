@@ -21,9 +21,10 @@ __pycache__/
 venv/
 .pytest_cache/
 
-# GRID Hackathon Data (PROHIBITED to commit per official rules)
-data/
+# GRID Hackathon Data (PROHIBITED to commit raw/derived feeds per official rules)
+/data/
 grid-data/
+stl-hackathon-2026-grid-starter/
 meta/
 *.zst
 *.jsonl
@@ -31,6 +32,9 @@ meta/
 *.sqlite
 *.db
 *.duckdb
+# Allow ONLY compact aggregated demo bundles in src/public/data/ for judge live demo
+!src/public/data/warroom_analytics.json
+!src/public/data/replays_showcase.json
 
 # OS & editors (note: .idea/.junie/.air may be selectively committed as JetBrains proof)
 .DS_Store
