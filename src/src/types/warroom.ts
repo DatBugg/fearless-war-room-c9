@@ -29,13 +29,36 @@ export interface PlayerChampStat {
   g35Games: number;
 }
 
+export interface PlayerProStats {
+  kda: number;
+  avgKills: number;
+  avgDeaths: number;
+  avgAssists: number;
+  kp: number;
+  dpm: number;
+  dmgPct: number;
+  gpm: number;
+  csMin: number;
+  vspm: number;
+  fwdPct: number;
+}
+
 export interface PlayerPool {
   playerId: string;
   name: string;
   role: Role;
   games: number;
   uniqueChamps: number;
+  stats?: PlayerProStats;
   pool: PlayerChampStat[];
+}
+
+export interface H2HGame {
+  date: string;
+  patch: string;
+  gameNum: number;
+  c9Side: Side;
+  c9Won: boolean;
 }
 
 export interface MacroStats {
@@ -46,6 +69,11 @@ export interface MacroStats {
   avgDragons: number;
   avgVoidGrubs: number;
   avgTowers: number;
+  avgKills?: number;
+  avgDeaths?: number;
+  avgGpm?: number;
+  avgDpm?: number;
+  avgVspm?: number;
   plateShare: { top: number; mid: number; bot: number };
   scuttleSide: { top: number; bot: number };
   earlyKillHeatmap: number[][];
@@ -78,6 +106,7 @@ export interface TeamAnalytics {
   avgDurationMin: number;
   macro: MacroStats;
   draftDna: DraftDna;
+  h2hC9?: H2HGame[];
   roster: PlayerPool[];
 }
 
@@ -170,20 +199,77 @@ export interface MatchForecast {
   improvementPoints: string[];
 }
 
+export interface WinProbFactor {
+  label: string;
+  delta: number; // positive favors Blue, negative favors Red (in percentage points)
+  detail: string;
+}
+
+export interface LaneMatchupRow {
+  role: Role;
+  bluePlayer: PlayerPool | null;
+  redPlayer: PlayerPool | null;
+  blueChamp: string | null;
+  redChamp: string | null;
+  blueChampGames: number;
+  blueChampWr: number | null;
+  redChampGames: number;
+  redChampWr: number | null;
+  blueComfortOpen: number;
+  redComfortOpen: number;
+  edge: 'blue' | 'red' | 'even';
+  note: string;
+}
+
+export interface DraftWinProbability {
+  blueProb: number; // 15-85
+  redProb: number; // 15-85
+  factors: WinProbFactor[];
+  laneMatchups: LaneMatchupRow[];
+}
+
 export interface ReplayPlayer {
   id: string;
   name: string;
   champ: string;
+  role?: Role;
   side: Side;
   teamId: string;
   kills: number;
   deaths: number;
+  assists?: number;
+  kp?: number;
+  cs?: number;
+  csMin?: number;
+  gold?: number;
+  gpm?: number;
+  dmg?: number;
+  dpm?: number;
+  dmgPct?: number;
+  dmgTaken?: number;
+  visionScore?: number;
+  vspm?: number;
+  xp?: number;
+  items?: string[];
   track: [number, number, number][]; // [sec, x, y]
+  /** [sec, kills, deaths, assists, cs, gold, dmg, xp, vision] sampled every 30s */
+  statsTrack?: [number, number, number, number, number, number, number, number, number][];
 }
+
+export type DragonElement =
+  | 'infernal'
+  | 'mountain'
+  | 'ocean'
+  | 'cloud'
+  | 'hextech'
+  | 'chemtech'
+  | 'elder'
+  | 'generic';
 
 export interface ReplayEvent {
   sec: number;
   type: 'kill' | 'dragon' | 'voidgrub' | 'herald' | 'baron' | 'tower';
+  dragonType?: DragonElement;
   side: Side;
   actor: string;
   target?: string;
@@ -197,6 +283,9 @@ export interface ReplayGoldPoint {
   blueGold: number;
   redGold: number;
   diff: number;
+  csDiff?: number;
+  xpDiff?: number;
+  dmgDiff?: number;
 }
 
 export interface MatchReplay {

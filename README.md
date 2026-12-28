@@ -1,4 +1,4 @@
-# FEARLESS WAR ROOM — Cloud9 Kia Tactical Scouting & Draft Engine
+# FEARLESS WAR ROOM — Cloud9 Kia Tactical Scouting, Fearless Draft & Live 2D Replay Engine
 
 > Built for **Cloud9 x JetBrains: Sky's The Limit Hackathon 2026** (Category 2: League of Legends — Macro Scouting & Draft Management System + Bonus: Best AI-Powered Workflow Story).
 >
@@ -8,14 +8,16 @@
 ## What It Solves
 Professional League of Legends coaching staffs face two compounding bottlenecks in **Fearless Draft Bo3/Bo5** series:
 1. **The 5-Minute Bookkeeping Trap:** Tracking 30–50 globally burned champions across Games 1–5 while quantifying each opponent player's remaining *comfort pool* ("Comfort Cliff") under stage time pressure.
-2. **Fragmented Scouting:** Draft tendencies (`B1`, `R1/R2`, `R5`, Blue/Red side deltas), player champion pools, and early-game macro telemetry (Voidgrubs vs. Dragons, turret plate focus, jungle scuttle bias, 0–16m kill coordinates) live in disconnected spreadsheets and static sites.
+2. **Fragmented Scouting & VOD Review:** Draft tendencies (`B1`, `R1/R2`, `R5`, Blue/Red side deltas), player combat/economy metrics (`KDA`, `KP%`, `DPM`, `GPM`, `CS/m`, `VSPM`, `FWD%`), and in-game spatial replays live in disconnected spreadsheets and static sites.
 
-**FEARLESS WAR ROOM** unifies all of them into a single, millisecond-fast tactical console tailored for **Cloud9 Kia** (`team_id: 47351`), powered by **728 valid pro series (1,698 games, 44 teams, 157 champions)** across LCK, LEC, LTA, and LCS 2025–2026 from the official GRID dataset.
+**FEARLESS WAR ROOM** unifies the entire coaching workflow into a millisecond-fast broadcast console tailored for **Cloud9 Kia** (`team_id: 47351`), powered by **728 valid pro series (1,698 games, 44 teams, 157 champions)** across LCK, LEC, LTA, and LCS 2025–2026 from the official GRID dataset.
 
-## Core Modules
-- **Opponent Dossier & Macro Radar:** Head-to-head KPIs, Blue vs. Red side win-rate delta, **Fearless Shift (G1–2 → G3–5)**, Draft DNA (`B1`, `R1/R2`, respect bans, synergy pairs), 5-player comfort pools, and a **2D Summoner's Rift Early-Game Kill Heatmap** from GRID X/Y coordinates.
-- **Modular Fearless Draft Simulator (Game 1 → Game 5):** Official 20-step tournament draft sequence (`BB1..R5`), global Fearless pick lockout (while correctly resetting bans each game), **Burn Strategy** alerts, **Live Comp Auditor** (AP/AD damage split, Engage/Frontline/Poke/Scaling/Waveclear warnings), **Role Pinching & Comfort Cliff Tracker**, and a 1-click **Jump to Game 4 Pinch Demo**.
-- **30-Second Between-Games Coach Brief:** Instant Markdown/printable tactical sheet built for the 5-minute stage break between maps.
+## Core Modules (4-Step Coaching Workflow)
+- **Home Command Overview:** Guided 4-step workflow hub with live GRID telemetry counters and 1-click **Instant Bo5 Demo (G4 R5)**.
+- **1. Scouting (Season Aggregate & Interactive Roster):** Team-vs-Team liquid comparison bars across 7+ GRID KPIs, animated **6-Axis Macro Profile Radar**, direct **H2H History vs. Cloud9 Kia**, clickable **5-Player Pro Analytics Table** (expands full 8-champion pools + G3–5 Fearless depth), Draft DNA (`B1`, `R1/R2`, respect bans, synergy pairs), and a **2D Summoner's Rift Early-Game Kill Heatmap** with official Riot turret & objective markers.
+- **2. Fearless Draft Simulator (Game 1 → Game 5):** Official 20-step tournament draft sequence (`BB1..R5`), global Fearless pick lockout (while resetting bans across games), **Transparent Live Draft Win Probability** (5 itemized GRID-backed factors), **5v5 Lane Matchup & Comfort Matrix**, animated **Early → Mid → Late Power Curve**, Live Comp Auditor, Role Pinching / Comfort Cliff tracker, and 1-click **Full Demo (G4 R5)**.
+- **3. Live 2D Match Replay & 1v1 Duel Inspector:** Real Cloud9 Kia LCS 2026 GRID games with **all 7 elemental dragon icons** (`Infernal`, `Mountain`, `Ocean`, `Cloud`, `Hextech`, `Chemtech`, `Elder`), **22 live standing vs. destroyed turrets**, fading recall-aware pathing trails, **second-by-second Live-Syncing 5v5 Broadcast Box Score**, multi-metric liquid progression charts (`Gold`, `CS`, `XP`, `Damage`), and clickable **1v1 Player-vs-Player Duel Focus** with official Riot item icons & role-filtered timelines.
+- **4. Coach Sheet (Stage-Ready War Dossier):** Phase 1/2 **Ban Priority Matrix**, automated **5v5 Strong-Side / Weak-Side Gameplan**, **Full Bo5 Games 1–5 Draft Ledger** (with 1-click Auto-Simulate), and instant **Markdown / JSON / Print-PDF** export.
 
 ## Quick Start (Reproducible from Official GRID Starter Data)
 ```bash
@@ -23,12 +25,13 @@ Professional League of Legends coaching staffs face two compounding bottlenecks 
 git clone --filter=blob:none --sparse https://github.com/cloud9esports/stl-hackathon-2026-grid-starter.git ../stl-hackathon-2026-grid-starter
 cd ../stl-hackathon-2026-grid-starter && git sparse-checkout set meta lol && cd -
 
-# 2. Generate compact aggregated analytics (~15s across all 728 valid LoL series)
+# 2. Generate compact aggregated analytics & 6 Cloud9 Kia deep replays (~20s)
 uv run --with zstandard python pipeline/ingest_grid.py
+uv run --with zstandard python pipeline/extract_replays.py
 
-# 3. Run the web app
-cd src && npm install && npm run dev
+# 3. Run unit tests (10/10 Vitest) & launch the web app
+cd src && npm install && npm test && npm run dev
 ```
 
 ## Data License Compliance
-No raw `.zst`, `.jsonl`, `meta/`, `.parquet`, `.sqlite`, or `.duckdb` files from GRID are committed to this repository. Only code and compact, high-level aggregated statistics are used.
+No raw `.zst`, `.jsonl`, `meta/`, `.parquet`, `.sqlite`, or `.duckdb` files from GRID are committed to this repository. Only code and compact, high-level aggregated demo bundles (`src/public/data/warroom_analytics.json` and `src/public/data/replays_showcase.json`) are included per official hackathon guidelines.

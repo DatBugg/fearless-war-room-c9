@@ -24,6 +24,7 @@ import {
   DRAFT_SEQUENCE,
   auditComposition,
   computeDraftRecommendations,
+  computeDraftWinProbability,
   evaluateTeamPinch,
   forecastMatchEvolution,
   getActiveStep,
@@ -31,6 +32,7 @@ import {
   getGamePicks,
 } from '../engine/fearlessEngine';
 import { ChampionAvatar } from './ChampionAvatar';
+import { LiquidCompareBar, PowerCurveChart } from './LiquidCharts';
 import { getChampionSplashUrl } from '../utils/ddragon';
 
 interface FearlessSimulatorProps {
@@ -46,6 +48,7 @@ interface FearlessSimulatorProps {
   onResetCurrentGame: () => void;
   onAutoStep: () => void;
   onLoadGame4Scenario: () => void;
+  onLoadFullDemo: () => void;
 }
 
 const ROLE_FILTERS: ('ALL' | Role)[] = ['ALL', 'Top', 'Jgl', 'Mid', 'Bot', 'Sup'];
@@ -107,6 +110,7 @@ export function FearlessSimulator({
   onResetCurrentGame,
   onAutoStep,
   onLoadGame4Scenario,
+  onLoadFullDemo,
 }: FearlessSimulatorProps) {
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'ALL' | Role>('ALL');
@@ -130,6 +134,10 @@ export function FearlessSimulator({
   const forecast = useMemo(
     () => forecastMatchEvolution(bluePicks, redPicks, blueTeam, redTeam, champMap),
     [bluePicks, redPicks, blueTeam, redTeam, champMap],
+  );
+  const winProb = useMemo(
+    () => computeDraftWinProbability(currentGame, burnedSet, blueTeam, redTeam, champMap),
+    [currentGame, burnedSet, blueTeam, redTeam, champMap],
   );
 
   const handleSelectChamp = (champName: string) => {
@@ -234,11 +242,22 @@ export function FearlessSimulator({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={() => {
+              onLoadFullDemo();
+              setLastActionMsg('Loaded Full Bo5 Demo — Game 4 at R5 Counterpick (30 Burned, Live Forecast & Synergies)');
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#00AEEF] to-sky-400 px-3.5 py-1.5 text-xs font-bold text-slate-950 shadow-[0_0_18px_rgba(0,174,239,0.3)] transition hover:brightness-110"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            Full Demo (G4 R5)
+          </button>
+          <button
+            type="button"
             onClick={onLoadGame4Scenario}
             className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-amber-300"
           >
             <Flame className="h-3.5 w-3.5" />
-            Demo: Game 4 Pinch
+            Game 4 Start
           </button>
           <button
             type="button"
@@ -606,6 +625,222 @@ export function FearlessSimulator({
         </div>
       </div>
 
+      {/* Live Projected Win Probability & Transparent Factor Breakdown */}
+      <div className="glass-card rounded-2xl p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="flex items-center gap-2 font-display text-base font-bold tracking-wide text-white uppercase">
+              <TrendingUp className="h-4 w-4 text-[#00AEEF]" />
+              Live Draft Win Probability &amp; Factor Breakdown
+            </h3>
+            <p className="text-xs text-slate-400">
+              Deterministic GRID-backed model — every percentage point is explained below
+            </p>
+          </div>
+          <div className="flex items-center gap-4 font-mono-num text-sm font-bold">
+            <span className="text-[#00AEEF]">
+              {blueTeam.name} {winProb.blueProb.toFixed(1)}%
+            </span>
+            <span className="text-slate-600">vs</span>
+            <span className="text-rose-400">
+              {winProb.redProb.toFixed(1)}% {redTeam.name}
+            </span>
+          </div>
+        </div>
+
+        {/* Big Animated Liquid Split Bar */}
+        <div className="mt-3">
+          <LiquidCompareBar
+            label="Projected Match Win Probability"
+            blueVal={winProb.blueProb}
+            redVal={winProb.redProb}
+            blueText={`${blueTeam.name} ${winProb.blueProb.toFixed(1)}%`}
+            redText={`${winProb.redProb.toFixed(1)}% ${redTeam.name}`}
+            heightClass="h-4"
+          />
+        </div>
+
+        {/* 5 Factor Pills */}
+        <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+          {winProb.factors.map((f) => {
+            const favorsBlue = f.delta > 0;
+            const favorsRed = f.delta < 0;
+            return (
+              <div key={f.label} className="rounded-xl border border-slate-800/90 bg-[#080E1A] p-3">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+                    {f.label}
+                  </span>
+                  <span
+                    className={`rounded px-1.5 py-0.5 font-mono-num text-[11px] font-bold ${
+                      favorsBlue
+                        ? 'bg-[#00AEEF]/15 text-[#00AEEF]'
+                        : favorsRed
+                          ? 'bg-rose-500/15 text-rose-400'
+                          : 'bg-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {f.delta > 0 ? `+${f.delta}%` : `${f.delta}%`}
+                  </span>
+                </div>
+                <p className="mt-1.5 text-[11px] leading-snug text-slate-300">{f.detail}</p>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* 5v5 Lane-by-Lane Matchup & Comfort Table */}
+        <div className="mt-5 border-t border-slate-800/80 pt-4">
+          <div className="mb-2.5 flex items-center justify-between">
+            <span className="text-xs font-bold tracking-wider text-slate-300 uppercase">
+              5v5 Lane Matchup &amp; Player Comfort Matrix (Game {currentGame.gameNumber})
+            </span>
+            <span className="text-[11px] text-slate-500">
+              Real GRID player WR, games on champ &amp; remaining top-5 comfort pool
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[760px] border-collapse text-left">
+              <thead>
+                <tr className="border-b border-slate-800 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+                  <th className="px-2.5 py-2 text-[#00AEEF]">{blueTeam.name} (Blue)</th>
+                  <th className="px-2.5 py-2 text-right">Blue Stats</th>
+                  <th className="px-2.5 py-2 text-center">Role</th>
+                  <th className="px-2.5 py-2">Red Stats</th>
+                  <th className="px-2.5 py-2 text-right text-rose-400">{redTeam.name} (Red)</th>
+                  <th className="px-2.5 py-2 text-right">Matchup Read</th>
+                </tr>
+              </thead>
+              <tbody>
+                {winProb.laneMatchups.map((m) => (
+                  <tr key={m.role} className="border-t border-slate-800/70 text-xs">
+                    {/* Blue Player & Champ */}
+                    <td className="px-2.5 py-2.5">
+                      <div className="flex items-center gap-2.5">
+                        {m.blueChamp ? (
+                          <ChampionAvatar name={m.blueChamp} size="sm" />
+                        ) : (
+                          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-dashed border-slate-700 font-mono-num text-[10px] text-slate-500">
+                            ?
+                          </div>
+                        )}
+                        <div>
+                          <div className="font-bold text-white">
+                            {m.blueChamp || 'Open Slot'}
+                            <span className="ml-1.5 text-[11px] font-normal text-slate-400">
+                              ({m.bluePlayer?.name || '—'})
+                            </span>
+                          </div>
+                          <div className="font-mono-num text-[10px] text-slate-400">
+                            Pool: {m.blueComfortOpen}/5 open
+                            {m.bluePlayer?.stats ? ` · ${Math.round(m.bluePlayer.stats.dpm)} DPM` : ''}
+                          </div>
+                        </div>
+                      </div>
+                    </td>
+
+                    {/* Blue Champ WR / Games */}
+                    <td className="px-2.5 py-2.5 text-right font-mono-num">
+                      {m.blueChamp ? (
+                        <>
+                          <div
+                            className={`font-bold ${
+                              (m.blueChampWr ?? 0.5) >= 0.55 ? 'text-emerald-400' : 'text-slate-200'
+                            }`}
+                          >
+                            {Math.round((m.blueChampWr ?? 0.5) * 100)}% WR
+                          </div>
+                          <div className="text-[10px] text-slate-500">
+                            {m.blueChampGames > 0 ? `${m.blueChampGames}g player` : 'Meta avg'}
+                          </div>
+                        </>
+                      ) : (
+                        <span className="text-slate-600">—</span>
+                      )}
+                    </td>
+
+                    {/* Center Role Badge */}
+                    <td className="px-2.5 py-2.5 text-center">
+                      <span
+                        className={`inline-block w-10 rounded-md py-0.5 font-mono-num text-[10px] font-bold ${
+                          m.edge === 'blue'
+                            ? 'bg-[#00AEEF]/20 text-[#00AEEF]'
+                            : m.edge === 'red'
+                              ? 'bg-rose-500/20 text-rose-300'
+                              : 'bg-slate-800 text-slate-300'
+                        }`}
+                      >
+                        {m.role}
+                      </span>
+                    </td>
+
+                    {/* Red Champ WR / Games */}
+                    <td className="px-2.5 py-2.5 font-mono-num">
+                      {m.redChamp ? (
+                        <>
+                          <div
+                            className={`font-bold ${
+                              (m.redChampWr ?? 0.5) >= 0.55 ? 'text-emerald-400' : 'text-slate-200'
+                            }`}
+                          >
+                            {Math.round((m.redChampWr ?? 0.5) * 100)}% WR
+                          </div>
+                          <div className="text-[10px] text-slate-500">
+                            {m.redChampGames > 0 ? `${m.redChampGames}g player` : 'Meta avg'}
+                          </div>
+                        </>
+                      ) : (
+                        <span className="text-slate-600">—</span>
+                      )}
+                    </td>
+
+                    {/* Red Player & Champ */}
+                    <td className="px-2.5 py-2.5">
+                      <div className="flex items-center justify-end gap-2.5 text-right">
+                        <div>
+                          <div className="font-bold text-white">
+                            <span className="mr-1.5 text-[11px] font-normal text-slate-400">
+                              ({m.redPlayer?.name || '—'})
+                            </span>
+                            {m.redChamp || 'Open Slot'}
+                          </div>
+                          <div className="font-mono-num text-[10px] text-slate-400">
+                            {m.redPlayer?.stats ? `${Math.round(m.redPlayer.stats.dpm)} DPM · ` : ''}
+                            Pool: {m.redComfortOpen}/5 open
+                          </div>
+                        </div>
+                        {m.redChamp ? (
+                          <ChampionAvatar name={m.redChamp} size="sm" />
+                        ) : (
+                          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-dashed border-slate-700 font-mono-num text-[10px] text-slate-500">
+                            ?
+                          </div>
+                        )}
+                      </div>
+                    </td>
+
+                    {/* Tactical Matchup Note */}
+                    <td className="px-2.5 py-2.5 text-right">
+                      <span
+                        className={`inline-block rounded-lg px-2 py-1 text-[11px] ${
+                          m.edge === 'blue'
+                            ? 'bg-[#00AEEF]/10 text-[#7DD3FC]'
+                            : m.edge === 'red'
+                              ? 'bg-rose-500/10 text-rose-300'
+                              : 'bg-slate-800/70 text-slate-400'
+                        }`}
+                      >
+                        {m.note}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
       {/* Match Evolution Forecast, Synergies & Improvement Points */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Left 6 Cols: Early/Mid/Late Power Curve */}
@@ -622,38 +857,8 @@ export function FearlessSimulator({
           </div>
           <p className="mt-1 text-xs text-slate-300">{forecast.evolutionSummary}</p>
 
-          <div className="mt-4 grid grid-cols-3 gap-3">
-            {(
-              [
-                ['Early (0–15m)', forecast.bluePower.early, forecast.redPower.early],
-                ['Mid (15–25m)', forecast.bluePower.mid, forecast.redPower.mid],
-                ['Late (25m+)', forecast.bluePower.late, forecast.redPower.late],
-              ] as [string, number, number][]
-            ).map(([label, bVal, rVal]) => (
-              <div key={label} className="rounded-xl bg-[#080E1A] p-3">
-                <div className="text-[11px] font-bold text-slate-400">{label}</div>
-                <div className="mt-2 space-y-1.5">
-                  <div>
-                    <div className="flex justify-between font-mono-num text-[10px]">
-                      <span className="text-[#00AEEF]">Blue</span>
-                      <span className="font-bold text-white">{bVal}</span>
-                    </div>
-                    <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-slate-800">
-                      <div className="h-full rounded-full bg-[#00AEEF]" style={{ width: `${bVal}%` }} />
-                    </div>
-                  </div>
-                  <div>
-                    <div className="flex justify-between font-mono-num text-[10px]">
-                      <span className="text-rose-400">Red</span>
-                      <span className="font-bold text-white">{rVal}</span>
-                    </div>
-                    <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-slate-800">
-                      <div className="h-full rounded-full bg-rose-500" style={{ width: `${rVal}%` }} />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ))}
+          <div className="mt-4">
+            <PowerCurveChart bluePower={forecast.bluePower} redPower={forecast.redPower} />
           </div>
         </div>
 

@@ -40,3 +40,5 @@ meta/
 .DS_Store
 .vscode/
 *.log
+.tech-resume/
+submission/

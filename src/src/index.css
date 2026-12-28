@@ -3,12 +3,16 @@
 @layer base {
   body {
     font-family: "Inter", system-ui, -apple-system, sans-serif;
-    background-color: #060a12;
+    background-color: #060911;
     color: #f1f5f9;
     background-image:
-      radial-gradient(ellipse 65% 40% at 15% -5%, rgba(0, 174, 239, 0.14), transparent 60%),
-      radial-gradient(ellipse 55% 35% at 88% -5%, rgba(244, 63, 94, 0.10), transparent 55%);
+      radial-gradient(ellipse 60% 38% at 15% -6%, rgba(0, 174, 239, 0.13), transparent 60%),
+      radial-gradient(ellipse 50% 32% at 88% -6%, rgba(244, 63, 94, 0.09), transparent 55%),
+      linear-gradient(rgba(0, 174, 239, 0.02) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0, 174, 239, 0.02) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 44px 44px, 44px 44px;
     background-attachment: fixed;
+    -webkit-font-smoothing: antialiased;
   }
 }
 
@@ -21,10 +25,59 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Hextech Broadcast Glass Surface */
 .glass-card {
-  background: linear-gradient(180deg, rgba(16, 25, 42, 0.88) 0%, rgba(11, 18, 31, 0.94) 100%);
+  background: linear-gradient(180deg, rgba(15, 23, 39, 0.90) 0%, rgba(10, 16, 28, 0.96) 100%);
   border: 1px solid rgba(148, 163, 184, 0.12);
-  box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 8px 28px -12px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+/* Subtle Organic Water-Wave Motion (NO harsh diagonal stripes) */
+@keyframes fluidDriftA {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-120px);
+  }
+}
+
+@keyframes fluidDriftB {
+  0% {
+    transform: translateX(-120px);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+
+@keyframes fluidGlowShift {
+  0%, 100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+.fluid-wave-a {
+  animation: fluidDriftA 5.5s linear infinite;
+}
+
+.fluid-wave-b {
+  animation: fluidDriftB 8.2s linear infinite;
+}
+
+.fluid-blue-bg {
+  background: linear-gradient(90deg, #0369a1 0%, #0284c7 30%, #00aeef 65%, #38bdf8 100%);
+  background-size: 180% 100%;
+  animation: fluidGlowShift 6s ease-in-out infinite;
+}
+
+.fluid-red-bg {
+  background: linear-gradient(90deg, #fb7185 0%, #f43f5e 35%, #e11d48 70%, #9f1239 100%);
+  background-size: 180% 100%;
+  animation: fluidGlowShift 6s ease-in-out infinite;
 }
 
 ::-webkit-scrollbar {

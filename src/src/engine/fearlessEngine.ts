@@ -3,12 +3,15 @@ import type {
   CompAudit,
   DraftRecommendation,
   DraftStep,
+  DraftWinProbability,
   GameDraftState,
+  LaneMatchupRow,
   MatchForecast,
   PlayerPinchStatus,
   Role,
   Side,
   TeamAnalytics,
+  WinProbFactor,
 } from '../types/warroom';
 
 /** Official LoL Esports 20-step Tournament Draft sequence */
@@ -520,6 +523,222 @@ export function forecastMatchEvolution(
     redSynergies,
     evolutionSummary,
     improvementPoints,
+  };
+}
+
+const STANDARD_ROLES: Role[] = ['Top', 'Jgl', 'Mid', 'Bot', 'Sup'];
+
+/** Assign drafted champions to the 5 standard roles using player comfort + champion role tags */
+function assignPicksToRoles(
+  picks: string[],
+  team: TeamAnalytics,
+  champMap: Map<string, ChampionMeta>,
+): Record<Role, string | null> {
+  const assigned: Record<Role, string | null> = {
+    Top: null,
+    Jgl: null,
+    Mid: null,
+    Bot: null,
+    Sup: null,
+    Flex: null,
+  };
+  const remaining = [...picks];
+
+  // Pass 1: exact player pool match for each role
+  for (const role of STANDARD_ROLES) {
+    const player = team.roster.find((p) => p.role === role);
+    if (!player) continue;
+    let bestIdx = -1;
+    let bestGames = 0;
+    remaining.forEach((champ, idx) => {
+      const stat = player.pool.find((c) => c.champ === champ);
+      if (stat && stat.games > bestGames) {
+        bestGames = stat.games;
+        bestIdx = idx;
+      }
+    });
+    if (bestIdx >= 0) {
+      assigned[role] = remaining[bestIdx];
+      remaining.splice(bestIdx, 1);
+    }
+  }
+
+  // Pass 2: match by champion primary/secondary role
+  for (const role of STANDARD_ROLES) {
+    if (assigned[role]) continue;
+    const idx = remaining.findIndex((champ) => champMap.get(champ)?.roles.includes(role));
+    if (idx >= 0) {
+      assigned[role] = remaining[idx];
+      remaining.splice(idx, 1);
+    }
+  }
+
+  // Pass 3: fill any leftover role slots
+  for (const role of STANDARD_ROLES) {
+    if (!assigned[role] && remaining.length > 0) {
+      assigned[role] = remaining.shift() || null;
+    }
+  }
+
+  return assigned;
+}
+
+/** Transparent, data-backed Draft Win Probability + 5v5 Lane Matchup Breakdown */
+export function computeDraftWinProbability(
+  currentGame: GameDraftState,
+  burnedSet: Set<string>,
+  blueTeam: TeamAnalytics,
+  redTeam: TeamAnalytics,
+  champMap: Map<string, ChampionMeta>,
+): DraftWinProbability {
+  const bluePicks = getGamePicks(currentGame, 'blue');
+  const redPicks = getGamePicks(currentGame, 'red');
+  const blueAudit = auditComposition(bluePicks, champMap);
+  const redAudit = auditComposition(redPicks, champMap);
+  const bluePinch = evaluateTeamPinch(blueTeam, burnedSet, currentGame);
+  const redPinch = evaluateTeamPinch(redTeam, burnedSet, currentGame);
+
+  const blueRoles = assignPicksToRoles(bluePicks, blueTeam, champMap);
+  const redRoles = assignPicksToRoles(redPicks, redTeam, champMap);
+
+  const factors: WinProbFactor[] = [];
+
+  // 1. Historical Side & Team Strength Edge
+  const sideDelta = Number((((blueTeam.blueWr - redTeam.redWr) * 18)).toFixed(1));
+  factors.push({
+    label: 'Side & Team Baseline',
+    delta: sideDelta,
+    detail: `${blueTeam.name} ${Math.round(blueTeam.blueWr * 100)}% Blue WR vs ${redTeam.name} ${Math.round(redTeam.redWr * 100)}% Red WR`,
+  });
+
+  // 2. Lane-by-Lane Player Comfort WR + 5v5 Matchup Table
+  let comfortScoreSum = 0;
+  let comfortPairs = 0;
+  const laneMatchups: LaneMatchupRow[] = STANDARD_ROLES.map((role) => {
+    const bp = blueTeam.roster.find((p) => p.role === role) || null;
+    const rp = redTeam.roster.find((p) => p.role === role) || null;
+    const bc = blueRoles[role];
+    const rc = redRoles[role];
+
+    const bStat = bc && bp ? bp.pool.find((c) => c.champ === bc) : undefined;
+    const rStat = rc && rp ? rp.pool.find((c) => c.champ === rc) : undefined;
+    const bMeta = bc ? champMap.get(bc) : undefined;
+    const rMeta = rc ? champMap.get(rc) : undefined;
+
+    const bWr = bStat ? bStat.wr : bMeta ? bMeta.wr : null;
+    const rWr = rStat ? rStat.wr : rMeta ? rMeta.wr : null;
+    const bGames = bStat ? bStat.games : 0;
+    const rGames = rStat ? rStat.games : 0;
+
+    const bPinch = bluePinch.find((p) => p.player.role === role);
+    const rPinch = redPinch.find((p) => p.player.role === role);
+    const blueComfortOpen = bPinch ? bPinch.availableComfort.length : 5;
+    const redComfortOpen = rPinch ? rPinch.availableComfort.length : 5;
+
+    let laneScore = 0;
+    if (bWr !== null) laneScore += (bWr - 0.5) * 14 + (bGames >= 3 ? 2.5 : bGames === 0 && bc ? -2.0 : 0);
+    if (rWr !== null) laneScore -= (rWr - 0.5) * 14 + (rGames >= 3 ? 2.5 : rGames === 0 && rc ? -2.0 : 0);
+    if (bc || rc) {
+      comfortScoreSum += laneScore;
+      comfortPairs += 1;
+    }
+
+    let edge: LaneMatchupRow['edge'] = 'even';
+    if (laneScore >= 2.2) edge = 'blue';
+    else if (laneScore <= -2.2) edge = 'red';
+
+    let note = 'Awaiting picks';
+    if (bc && rc) {
+      if (bGames >= 3 && rGames === 0) {
+        note = `${bp?.name || 'Blue'} on comfort (${bGames}g) vs off-comfort ${rc}`;
+      } else if (rGames >= 3 && bGames === 0) {
+        note = `${rp?.name || 'Red'} on comfort (${rGames}g) vs off-comfort ${bc}`;
+      } else if (edge === 'blue') {
+        note = `${bp?.name || 'Blue'} higher GRID WR (${Math.round((bWr ?? 0.5) * 100)}% vs ${Math.round((rWr ?? 0.5) * 100)}%)`;
+      } else if (edge === 'red') {
+        note = `${rp?.name || 'Red'} higher GRID WR (${Math.round((rWr ?? 0.5) * 100)}% vs ${Math.round((bWr ?? 0.5) * 100)}%)`;
+      } else {
+        note = `Skill matchup — ${blueComfortOpen}/5 vs ${redComfortOpen}/5 comfort left`;
+      }
+    } else if (bc) {
+      note = bGames > 0 ? `${bp?.name || 'Blue'} comfort (${bGames}g, ${Math.round((bWr ?? 0.5) * 100)}% WR)` : `Meta pick (${Math.round((bWr ?? 0.5) * 100)}% GRID WR)`;
+    } else if (rc) {
+      note = rGames > 0 ? `${rp?.name || 'Red'} comfort (${rGames}g, ${Math.round((rWr ?? 0.5) * 100)}% WR)` : `Meta pick (${Math.round((rWr ?? 0.5) * 100)}% GRID WR)`;
+    }
+
+    return {
+      role,
+      bluePlayer: bp,
+      redPlayer: rp,
+      blueChamp: bc,
+      redChamp: rc,
+      blueChampGames: bGames,
+      blueChampWr: bWr,
+      redChampGames: rGames,
+      redChampWr: rWr,
+      blueComfortOpen,
+      redComfortOpen,
+      edge,
+      note,
+    };
+  });
+
+  const comfortDelta = Number(Math.max(-12, Math.min(12, comfortScoreSum * 0.65)).toFixed(1));
+  factors.push({
+    label: 'Champion & Comfort Mastery',
+    delta: comfortDelta,
+    detail:
+      comfortPairs > 0
+        ? `Weighted player comfort & GRID WR across ${comfortPairs} drafted lanes`
+        : 'Lock picks to score player champion mastery',
+  });
+
+  // 3. Composition Structure & Damage Balance
+  const auditPenalty = (a: CompAudit) =>
+    a.warnings.reduce((acc, w) => acc + (w.level === 'danger' ? 4.5 : w.level === 'warn' ? 2.0 : 0), 0);
+  const compDelta = Number((auditPenalty(redAudit) - auditPenalty(blueAudit)).toFixed(1));
+  factors.push({
+    label: 'Comp Structure & Balance',
+    delta: compDelta,
+    detail: `Blue ${blueAudit.identity} (${blueAudit.adPct}/${blueAudit.apPct} AD/AP) vs Red ${redAudit.identity} (${redAudit.adPct}/${redAudit.apPct})`,
+  });
+
+  // 4. Historical Synergy Duos
+  const countSyn = (picks: string[], team: TeamAnalytics) =>
+    team.draftDna.synergies.filter((s) => {
+      const [a, b] = s.pair.split(' + ');
+      return picks.includes(a) && picks.includes(b);
+    }).length;
+  const blueSynCount = countSyn(bluePicks, blueTeam);
+  const redSynCount = countSyn(redPicks, redTeam);
+  const synDelta = Number(((blueSynCount - redSynCount) * 3.0).toFixed(1));
+  factors.push({
+    label: 'Proven GRID Duos',
+    delta: synDelta,
+    detail: `Blue ${blueSynCount} historical duo(s) vs Red ${redSynCount} historical duo(s)`,
+  });
+
+  // 5. Fearless Pool Integrity Edge
+  const avgIntegrity = (pinch: PlayerPinchStatus[]) =>
+    pinch.length ? pinch.reduce((acc, p) => acc + p.integrityPct, 0) / pinch.length : 100;
+  const blueInt = Math.round(avgIntegrity(bluePinch));
+  const redInt = Math.round(avgIntegrity(redPinch));
+  const pinchDelta = Number(Math.max(-8, Math.min(8, (blueInt - redInt) * 0.14)).toFixed(1));
+  factors.push({
+    label: 'Fearless Pool Integrity',
+    delta: pinchDelta,
+    detail: `Remaining comfort pool: Blue ${blueInt}% vs Red ${redInt}% (${burnedSet.size} globally locked)`,
+  });
+
+  const totalDelta = factors.reduce((acc, f) => acc + f.delta, 0);
+  const blueProb = Number(Math.max(15, Math.min(85, 50 + totalDelta)).toFixed(1));
+  const redProb = Number((100 - blueProb).toFixed(1));
+
+  return {
+    blueProb,
+    redProb,
+    factors,
+    laneMatchups,
   };
 }
 

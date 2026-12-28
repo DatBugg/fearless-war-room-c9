@@ -357,6 +357,45 @@ def parse_series_file(args: tuple[str, str, int]) -> dict[str, Any] | None:
                                 if ev_ts is not None and ev_ts > game_start_ts:
                                     cur_game["duration_sec"] = ev_ts - game_start_ts
 
+                        # Capture rich player/team box-score from final full-state snapshots
+                        if ev.get("includesFullState"):
+                            st_games = (ev.get("seriesState") or {}).get("games") or []
+                            for sg in st_games:
+                                if str(sg.get("id") or "") == cur_game["game_id"] or int(sg.get("sequenceNumber") or 0) == cur_game["game_number"]:
+                                    box = {}
+                                    for st_team in sg.get("teams") or []:
+                                        stid = str(st_team.get("id") or "")
+                                        if not stid:
+                                            continue
+                                        p_list = []
+                                        for sp in st_team.get("players") or []:
+                                            uk = sp.get("unitKills") or []
+                                            cs = sum(int(u.get("count") or 0) for u in uk if u.get("unitName") in ("minion", "neutralMinion"))
+                                            p_list.append({
+                                                "pid": str(sp.get("id") or ""),
+                                                "kills": int(sp.get("kills") or 0),
+                                                "deaths": int(sp.get("deaths") or 0),
+                                                "assists": int(sp.get("killAssistsGiven") or 0),
+                                                "kp": float(sp.get("killParticipation") or 0.0),
+                                                "dpm": float(sp.get("damagePerMinute") or 0.0),
+                                                "dmgPct": float(sp.get("damagePercentage") or 0.0),
+                                                "gpm": float(sp.get("moneyPerMinute") or 0.0),
+                                                "cs": cs,
+                                                "vspm": float(sp.get("visionScorePerMinute") or 0.0),
+                                                "fwd": float(sp.get("forwardPercentage") or 0.0),
+                                            })
+                                        box[stid] = {
+                                            "kills": int(st_team.get("kills") or 0),
+                                            "deaths": int(st_team.get("deaths") or 0),
+                                            "gpm": float(st_team.get("moneyPerMinute") or 0.0),
+                                            "dpm": float(st_team.get("damagePerMinute") or 0.0),
+                                            "vspm": float(st_team.get("visionScorePerMinute") or 0.0),
+                                            "players": p_list,
+                                        }
+                                    if box:
+                                        cur_game["box"] = box
+                                    break
+
         if cur_game is not None:
             finalize_game(cur_game)
 
@@ -509,6 +548,9 @@ def main() -> None:
             "durSum": 0.0, "durCnt": 0,
             "fb": 0, "fDrag": 0, "fGrub": 0, "fTower": 0,
             "dragSum": 0, "grubSum": 0, "towerSum": 0,
+            "killsSum": 0, "deathsSum": 0, "gpmSum": 0.0, "dpmSum": 0.0, "vspmSum": 0.0, "boxCnt": 0,
+            "h2hC9": [],
+            "pStats": collections.defaultdict(lambda: {"n": 0, "k": 0, "d": 0, "a": 0, "kp": 0.0, "dpm": 0.0, "dmgPct": 0.0, "gpm": 0.0, "csMin": 0.0, "vspm": 0.0, "fwd": 0.0}),
             "plates": [0, 0, 0],  # top, mid, bot
             "scuttles": [0, 0],   # top, bot
             "b1": collections.defaultdict(lambda: [0, 0]),
@@ -573,6 +615,41 @@ def main() -> None:
                 sc = g["scuttles"].get(tid, [0, 0])
                 acc["scuttles"][0] += sc[0]
                 acc["scuttles"][1] += sc[1]
+
+                # Deep box-score aggregation (KDA, DPM, GPM, CS/m, KP%, Vision, Forward%)
+                box = (g.get("box") or {}).get(tid)
+                if box:
+                    acc["boxCnt"] += 1
+                    acc["killsSum"] += box["kills"]
+                    acc["deathsSum"] += box["deaths"]
+                    acc["gpmSum"] += box["gpm"]
+                    acc["dpmSum"] += box["dpm"]
+                    acc["vspmSum"] += box["vspm"]
+                    dur_min = max(10.0, (g.get("duration_sec") or 1800.0) / 60.0)
+                    for sp in box.get("players") or []:
+                        ps = acc["pStats"][sp["pid"]]
+                        ps["n"] += 1
+                        ps["k"] += sp["kills"]
+                        ps["d"] += sp["deaths"]
+                        ps["a"] += sp["assists"]
+                        ps["kp"] += sp["kp"]
+                        ps["dpm"] += sp["dpm"]
+                        ps["dmgPct"] += sp["dmgPct"]
+                        ps["gpm"] += sp["gpm"]
+                        ps["csMin"] += sp["cs"] / dur_min
+                        ps["vspm"] += sp["vspm"]
+                        ps["fwd"] += sp["fwd"]
+
+            # Record Head-to-Head vs Cloud9 Kia ("47351")
+            if "47351" in (t1, t2):
+                other_id = t2 if t1 == "47351" else t1
+                teams_acc[other_id]["h2hC9"].append({
+                    "date": (gmeta.get("started_at") or "")[:10],
+                    "patch": gmeta.get("patch") or "",
+                    "gameNum": gnum,
+                    "c9Side": sides.get("47351", "blue"),
+                    "c9Won": winner == "47351",
+                })
 
             # Early kills spatial grid
             for k_tid, _k_side, x, y in g["early_kills"]:
@@ -677,12 +754,28 @@ def main() -> None:
                 continue
             used_roles.add(role)
             pool = sorted(champ_map.items(), key=lambda kv: (-kv[1][0], -kv[1][1]))[:14]
+            ps = acc["pStats"].get(pid)
+            pn = ps["n"] if ps and ps["n"] > 0 else 0
+            kda_val = round((ps["k"] + ps["a"]) / max(1, ps["d"]), 2) if pn else 0.0
             roster.append({
                 "playerId": pid,
                 "name": player_names.get(pid, pid),
                 "role": role,
                 "games": team_player_games[tid][pid],
                 "uniqueChamps": len(champ_map),
+                "stats": {
+                    "kda": kda_val,
+                    "avgKills": round(ps["k"] / pn, 1) if pn else 0.0,
+                    "avgDeaths": round(ps["d"] / pn, 1) if pn else 0.0,
+                    "avgAssists": round(ps["a"] / pn, 1) if pn else 0.0,
+                    "kp": round(ps["kp"] / pn, 1) if pn else 0.0,
+                    "dpm": round(ps["dpm"] / pn) if pn else 0,
+                    "dmgPct": round(ps["dmgPct"] / pn, 1) if pn else 0.0,
+                    "gpm": round(ps["gpm"] / pn) if pn else 0,
+                    "csMin": round(ps["csMin"] / pn, 1) if pn else 0.0,
+                    "vspm": round(ps["vspm"] / pn, 2) if pn else 0.0,
+                    "fwdPct": round(ps["fwd"] / pn, 1) if pn else 0.0,
+                },
                 "pool": [
                     {
                         "champ": c,
@@ -728,6 +821,11 @@ def main() -> None:
                 "avgDragons": round(acc["dragSum"] / gcnt, 2),
                 "avgVoidGrubs": round(acc["grubSum"] / gcnt, 2),
                 "avgTowers": round(acc["towerSum"] / gcnt, 2),
+                "avgKills": round(acc["killsSum"] / acc["boxCnt"], 1) if acc["boxCnt"] else 0.0,
+                "avgDeaths": round(acc["deathsSum"] / acc["boxCnt"], 1) if acc["boxCnt"] else 0.0,
+                "avgGpm": round(acc["gpmSum"] / acc["boxCnt"]) if acc["boxCnt"] else 0,
+                "avgDpm": round(acc["dpmSum"] / acc["boxCnt"]) if acc["boxCnt"] else 0,
+                "avgVspm": round(acc["vspmSum"] / acc["boxCnt"], 2) if acc["boxCnt"] else 0.0,
                 "plateShare": {
                     "top": round(acc["plates"][0] / total_plates, 3),
                     "mid": round(acc["plates"][1] / total_plates, 3),
@@ -753,6 +851,7 @@ def main() -> None:
                     )[:10]
                 ],
             },
+            "h2hC9": sorted(acc["h2hC9"], key=lambda x: x["date"], reverse=True)[:12],
             "roster": roster,
         })
 

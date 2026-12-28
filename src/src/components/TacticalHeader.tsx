@@ -1,7 +1,7 @@
-import { Shield, Swords, FileText, ArrowLeftRight, PlayCircle } from 'lucide-react';
+import { Home, Shield, Swords, FileText, ArrowLeftRight, PlayCircle } from 'lucide-react';
 import type { Side, TeamAnalytics, WarRoomData } from '../types/warroom';
 
-export type WarRoomTab = 'dossier' | 'simulator' | 'replay' | 'brief';
+export type WarRoomTab = 'home' | 'dossier' | 'simulator' | 'replay' | 'brief';
 
 interface TacticalHeaderProps {
   data: WarRoomData;
@@ -41,23 +41,40 @@ export function TacticalHeader({
   return (
     <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#060A12]/90 backdrop-blur-xl">
       <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-        {/* Left: Compact Brand */}
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#00AEEF] to-sky-600 text-slate-950 shadow-[0_0_24px_rgba(0,174,239,0.35)]">
-            <Shield className="h-5 w-5 stroke-[2.5]" />
+        {/* Left: Compact Brand (clickable -> Home) */}
+        <button
+          type="button"
+          onClick={() => onTabChange('home')}
+          className="flex items-center gap-2.5 text-left transition hover:opacity-90"
+        >
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-[#00AEEF] to-sky-600 text-slate-950">
+            <Shield className="h-4 w-4 stroke-[2.5]" />
           </div>
           <div>
-            <div className="font-display text-base font-bold tracking-wider text-white uppercase leading-none">
+            <div className="font-display text-sm font-bold tracking-wider text-white uppercase leading-none">
               FEARLESS <span className="text-[#00AEEF]">WAR ROOM</span>
             </div>
-            <div className="mt-0.5 text-[11px] text-slate-400">
-              Cloud9 Kia · <span className="font-mono-num text-slate-300">{data.summary.gamesCount}</span> GRID Pro Games
+            <div className="mt-0.5 text-[10px] text-slate-400">
+              Cloud9 Kia · <span className="font-mono-num text-slate-300">{data.summary.gamesCount}</span> GRID Games
             </div>
           </div>
-        </div>
+        </button>
 
-        {/* Center: Numbered 1 -> 2 -> 3 Workflow Pills */}
-        <nav className="flex items-center gap-1 rounded-xl border border-slate-800 bg-[#0B1220] p-1">
+        {/* Center: Clean Workflow Pills (Home + 1 -> 2 -> 3 -> 4) */}
+        <nav className="flex items-center gap-0.5 rounded-xl border border-slate-800/90 bg-[#0A101D] p-1">
+          <button
+            type="button"
+            onClick={() => onTabChange('home')}
+            title="Overview & Guide"
+            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+              activeTab === 'home'
+                ? 'bg-[#00AEEF] text-slate-950'
+                : 'text-slate-400 hover:bg-slate-800/60 hover:text-white'
+            }`}
+          >
+            <Home className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">Home</span>
+          </button>
           <button
             type="button"
             onClick={() => onTabChange('dossier')}

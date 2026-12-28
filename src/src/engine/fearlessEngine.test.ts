@@ -3,6 +3,7 @@ import {
   DRAFT_SEQUENCE,
   auditComposition,
   computeDraftRecommendations,
+  computeDraftWinProbability,
   createEmptyGame,
   evaluateTeamPinch,
   forecastMatchEvolution,
@@ -186,5 +187,20 @@ describe('fearlessEngine', () => {
     const forecast = forecastMatchEvolution(['Orianna', 'Azir', 'Vi'], [], MOCK_C9, MOCK_OPP, CHAMP_MAP);
 
     expect(forecast.improvementPoints.some((point) => point.includes('Too much magic damage'))).toBe(false);
+  });
+
+  it('computes transparent Draft Win Probability summing to 100% with 5 role matchups', () => {
+    const g1 = createEmptyGame(1, MOCK_C9.id, MOCK_OPP.id);
+    g1.actions[6] = 'Vi';
+    g1.actions[7] = 'Yone';
+    g1.actions[9] = 'Orianna';
+    const wp = computeDraftWinProbability(g1, new Set(['Azir']), MOCK_C9, MOCK_OPP, CHAMP_MAP);
+
+    expect(Math.round(wp.blueProb + wp.redProb)).toBe(100);
+    expect(wp.factors).toHaveLength(5);
+    expect(wp.laneMatchups).toHaveLength(5);
+    const jgl = wp.laneMatchups.find((m) => m.role === 'Jgl');
+    expect(jgl?.blueChamp).toBe('Vi');
+    expect(jgl?.blueChampGames).toBe(18);
   });
 });

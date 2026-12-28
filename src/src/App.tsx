@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import type { ChampionMeta, GameDraftState, MatchReplay, ReplaysPayload, Side, WarRoomData } from './types/warroom';
 import {
   DRAFT_SEQUENCE,
@@ -8,6 +9,7 @@ import {
   getFearlessBurnedSet,
 } from './engine/fearlessEngine';
 import { TacticalHeader, type WarRoomTab } from './components/TacticalHeader';
+import { OverviewHome } from './components/OverviewHome';
 import { OpponentDossier } from './components/OpponentDossier';
 import { FearlessSimulator } from './components/FearlessSimulator';
 import { MatchReplayPlayer } from './components/MatchReplayPlayer';
@@ -26,7 +28,7 @@ export function App() {
   const [opponentId, setOpponentId] = useState<string>('');
   const [regionFilter, setRegionFilter] = useState<string>('ALL');
   const [c9Side, setC9Side] = useState<Side>('blue');
-  const [activeTab, setActiveTab] = useState<WarRoomTab>('dossier');
+  const [activeTab, setActiveTab] = useState<WarRoomTab>('home');
   const [games, setGames] = useState<GameDraftState[]>([]);
   const [currentGameIndex, setCurrentGameIndex] = useState<number>(0);
 
@@ -189,6 +191,46 @@ export function App() {
     if (recs[0]) handleCommitAction(recs[0].champ);
   };
 
+  /** Pre-loads Games 1-3 (30 burned) + populates Game 4 up to R5 (19/20 steps) so Forecast, Synergies, Comp Health & Comfort Cliff light up instantly */
+  const handleLoadFullDemo = () => {
+    const fresh = buildEmptySeries(c9.id, opponent.id, c9Side);
+    const burned = new Set<string>();
+
+    for (let gIdx = 0; gIdx < 4; gIdx++) {
+      const g = fresh[gIdx];
+      const blueTeam = g.blueTeamId === c9.id ? c9 : opponent;
+      const redTeam = g.redTeamId === c9.id ? c9 : opponent;
+      // In Game 4, stop right before R5 (step 19) so the user/video sees a live final counterpick decision with full Forecast & Synergies!
+      const stepsToRun = gIdx === 3 ? DRAFT_SEQUENCE.slice(0, 19) : DRAFT_SEQUENCE;
+      for (const step of stepsToRun) {
+        const acting = step.side === 'blue' ? blueTeam : redTeam;
+        const other = step.side === 'blue' ? redTeam : blueTeam;
+        const recs = computeDraftRecommendations(
+          step,
+          g,
+          burned,
+          acting,
+          other,
+          data.champions,
+          champMap,
+        );
+        if (recs[0]) {
+          g.actions[step.index] = recs[0].champ;
+        }
+      }
+      if (gIdx < 3) {
+        DRAFT_SEQUENCE.forEach((s) => {
+          if (s.kind === 'pick' && g.actions[s.index]) {
+            burned.add(g.actions[s.index]!);
+          }
+        });
+      }
+    }
+
+    setGames(fresh);
+    setCurrentGameIndex(3);
+  };
+
   /** Populates realistic Games 1-3 from both teams' actual GRID pools so judges see Game 4 Fearless Pinch immediately */
   const handleLoadGame4Scenario = () => {
     const fresh = buildEmptySeries(c9.id, opponent.id, c9Side);
@@ -246,40 +288,69 @@ export function App() {
         }}
       />
 
-      <main className="mx-auto max-w-[1480px] px-4 pt-6 sm:px-6">
-        {activeTab === 'dossier' && (
-          <OpponentDossier
-            c9={c9}
-            opponent={opponent}
-            onStartSimulator={() => setActiveTab('simulator')}
-          />
-        )}
-        {activeTab === 'simulator' && (
-          <FearlessSimulator
-            c9={c9}
-            opponent={opponent}
-            champions={data.champions}
-            champMap={champMap}
-            games={games}
-            currentGameIndex={currentGameIndex}
-            onSelectGameIndex={setCurrentGameIndex}
-            onCommitAction={handleCommitAction}
-            onUndo={handleUndo}
-            onResetCurrentGame={handleResetCurrentGame}
-            onAutoStep={handleAutoStep}
-            onLoadGame4Scenario={handleLoadGame4Scenario}
-          />
-        )}
-        {activeTab === 'replay' && <MatchReplayPlayer replays={replays} />}
-        {activeTab === 'brief' && (
-          <CoachBriefView
-            c9={c9}
-            opponent={opponent}
-            games={games}
-            currentGameIndex={currentGameIndex}
-            champMap={champMap}
-          />
-        )}
+      <main className="mx-auto max-w-[1480px] px-4 pt-5 sm:px-6">
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={activeTab}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.18, ease: 'easeOut' }}
+          >
+            {activeTab === 'home' && (
+              <OverviewHome
+                data={data}
+                c9={c9}
+                opponent={opponent}
+                replayCount={replays.length}
+                onNavigate={(tab) => {
+                  setActiveTab(tab);
+                  window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+                }}
+                onLaunchFullDemo={() => {
+                  handleLoadFullDemo();
+                  setActiveTab('simulator');
+                  window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+                }}
+              />
+            )}
+            {activeTab === 'dossier' && (
+              <OpponentDossier
+                c9={c9}
+                opponent={opponent}
+                onStartSimulator={() => setActiveTab('simulator')}
+              />
+            )}
+            {activeTab === 'simulator' && (
+              <FearlessSimulator
+                c9={c9}
+                opponent={opponent}
+                champions={data.champions}
+                champMap={champMap}
+                games={games}
+                currentGameIndex={currentGameIndex}
+                onSelectGameIndex={setCurrentGameIndex}
+                onCommitAction={handleCommitAction}
+                onUndo={handleUndo}
+                onResetCurrentGame={handleResetCurrentGame}
+                onAutoStep={handleAutoStep}
+                onLoadGame4Scenario={handleLoadGame4Scenario}
+                onLoadFullDemo={handleLoadFullDemo}
+              />
+            )}
+            {activeTab === 'replay' && <MatchReplayPlayer replays={replays} />}
+            {activeTab === 'brief' && (
+              <CoachBriefView
+                c9={c9}
+                opponent={opponent}
+                games={games}
+                currentGameIndex={currentGameIndex}
+                champMap={champMap}
+                onLoadFullDemo={handleLoadFullDemo}
+              />
+            )}
+          </motion.div>
+        </AnimatePresence>
       </main>
     </div>
   );

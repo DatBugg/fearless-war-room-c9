@@ -1,17 +1,13 @@
 #!/usr/bin/env python3
-"""FEARLESS WAR ROOM — Cloud9 Kia 2D Match Replay & Pathing Extractor.
+"""FEARLESS WAR ROOM — Cloud9 Kia Deep 2D Match Replay & Broadcast Stats Extractor.
 
-Reads curated recent Cloud9 Kia series from STL_DATA_DIR
-(default: ../stl-hackathon-2026-grid-starter) and exports a compact,
-playback-ready JSON (src/public/data/replays_showcase.json) with:
-- 10-player interpolated position tracks (sampled every 15s + key events)
+Extracts 6 recent Cloud9 Kia LCS 2026 games from STL_DATA_DIR with:
+- Role-ordered 5v5 players (Top, Jgl, Mid, Bot, Sup)
+- Smooth 15s movement tracks (x, y)
+- Full broadcast box-score per player (K/D/A, KP%, Gold, GPM, CS, CS/m, Damage, DPM, DMG%, Vision, Items)
+- Multi-metric team progression curves (Gold Diff, CS Diff, XP Diff, Damage Diff)
 - Major timeline events (Kills, Dragons, Voidgrubs, Herald, Baron, Towers)
-- Team gold difference curve (every 60s)
-- Automated post-match coaching report & improvement points
-
-Data License Compliance:
-- Small curated showcase excerpt strictly for demonstrating the hackathon app to judges.
-- Reproducible from any local clone of stl-hackathon-2026-grid-starter.
+- Clean Nexus-explosion cutoff (zero post-game intermission dead time)
 """
 
 from __future__ import annotations
@@ -22,14 +18,34 @@ import datetime as dt
 import json
 import os
 import pathlib
-import sys
 from typing import Any
 
 import zstandard
 
 CLOUD9_ID = "47351"
 SAMPLE_INTERVAL_SEC = 15
-GOLD_INTERVAL_SEC = 60
+STATS_INTERVAL_SEC = 30
+CURVE_INTERVAL_SEC = 60
+ROLE_ORDER = ["Top", "Jgl", "Mid", "Bot", "Sup"]
+
+# Quick role hints for ordering 5v5 broadcast matchups cleanly
+CHAMP_ROLE_HINT = {
+    "K'Sante": "Top", "Rumble": "Top", "Gnar": "Top", "Renekton": "Top", "Jax": "Top",
+    "Ambessa": "Top", "Gwen": "Top", "Sion": "Top", "Ornn": "Top", "Aatrox": "Top",
+    "Camille": "Top", "Jayce": "Top", "Yorick": "Top", "Mordekaiser": "Top", "Olaf": "Top",
+    "Vi": "Jgl", "Sejuani": "Jgl", "Maokai": "Jgl", "Xin Zhao": "Jgl", "Skarner": "Jgl",
+    "Wukong": "Jgl", "Viego": "Jgl", "Nocturne": "Jgl", "Naafiri": "Jgl", "Jarvan IV": "Jgl",
+    "Lee Sin": "Jgl", "Pantheon": "Jgl", "Lillia": "Jgl", "Zyra": "Jgl", "Trundle": "Jgl", "Volibear": "Jgl",
+    "Azir": "Mid", "Orianna": "Mid", "Taliyah": "Mid", "Ahri": "Mid", "Yone": "Mid",
+    "Sylas": "Mid", "Viktor": "Mid", "Hwei": "Mid", "Corki": "Mid", "Syndra": "Mid",
+    "LeBlanc": "Mid", "Akali": "Mid", "Ryze": "Mid", "Aurora": "Mid", "Galio": "Mid", "Annie": "Mid", "Cassio": "Mid",
+    "Varus": "Bot", "Kalista": "Bot", "Kai'Sa": "Bot", "Ezreal": "Bot", "Jhin": "Bot",
+    "Xayah": "Bot", "Jinx": "Bot", "Zeri": "Bot", "Lucian": "Bot", "Ashe": "Bot",
+    "Miss Fortune": "Bot", "Caitlyn": "Bot", "Sivir": "Bot", "Aphelios": "Bot", "Yunara": "Bot", "Ziggs": "Bot", "Smolder": "Bot",
+    "Rell": "Sup", "Nautilus": "Sup", "Rakan": "Sup", "Alistar": "Sup", "Leona": "Sup",
+    "Braum": "Sup", "Renata Glasc": "Sup", "Nami": "Sup", "Lulu": "Sup", "Bard": "Sup",
+    "Thresh": "Sup", "Milio": "Sup", "Poppy": "Sup", "Karma": "Sup", "Neeko": "Sup", "Tahm Kench": "Sup",
+}
 
 
 def parse_iso(ts: str | None) -> float | None:
@@ -39,6 +55,27 @@ def parse_iso(ts: str | None) -> float | None:
         return dt.datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
     except ValueError:
         return None
+
+
+def assign_5_roles(players: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Assigns unique Top/Jgl/Mid/Bot/Sup roles to a 5-player side and sorts in broadcast order."""
+    assigned: dict[str, dict[str, Any]] = {}
+    unassigned: list[dict[str, Any]] = []
+    for p in players:
+        hint = CHAMP_ROLE_HINT.get(p["champ"])
+        if hint and hint not in assigned:
+            p["role"] = hint
+            assigned[hint] = p
+        else:
+            unassigned.append(p)
+    # Fill remaining roles (use lowest CS for Sup if missing)
+    unassigned.sort(key=lambda x: -x.get("cs", 0))
+    for role in ROLE_ORDER:
+        if role not in assigned and unassigned:
+            p = unassigned.pop(0) if role != "Sup" else unassigned.pop(-1)
+            p["role"] = role
+            assigned[role] = p
+    return [assigned[r] for r in ROLE_ORDER if r in assigned]
 
 
 def extract_game_replay(
@@ -54,15 +91,14 @@ def extract_game_replay(
     start_ts: float | None = None
     last_sec = 0
 
-    # Per-game accumulators
     player_pos_raw: dict[str, list[tuple[int, int, int]]] = collections.defaultdict(list)
     player_gold_raw: dict[str, list[tuple[int, int]]] = collections.defaultdict(list)
-    player_kills: collections.Counter = collections.Counter()
-    player_deaths: collections.Counter = collections.Counter()
+    # Per-player periodic full-state stats: (sec, k, d, a, cs, gold, dmg, xp, vis)
+    player_stats_raw: dict[str, list[tuple[int, int, int, int, int, int, int, int, int]]] = collections.defaultdict(list)
+    # Periodic full-state snapshots for CS / XP / Damage progression curves!
+    full_snapshots: list[tuple[int, dict[str, Any]]] = []
+    final_player_box: dict[str, dict[str, Any]] = {}
     events_list: list[dict[str, Any]] = []
-    player_info: dict[str, dict[str, Any]] = {}
-    team_names: dict[str, str] = {}
-    team_sides: dict[str, str] = {}
     winner_id = ""
 
     def flush_game() -> None:
@@ -70,6 +106,7 @@ def extract_game_replay(
             return
         gmeta = games_meta[cur_game_num]
         duration = max(last_sec, 900)
+        dur_min = duration / 60.0
         t1, t2 = gmeta["team1_id"], gmeta["team2_id"]
         blue_id = t1 if gmeta["team1_side"] == "blue" else t2
         red_id = t2 if blue_id == t1 else t1
@@ -77,9 +114,9 @@ def extract_game_replay(
         red_name = gmeta["team2_name"] if red_id == t2 else gmeta["team1_name"]
         win_id = gmeta["winner_team_id"] or winner_id
 
-        # Populate player roster from meta/rosters.csv
         roster_rows = roster_by_game.get(cur_game_num, [])
-        players_out: list[dict[str, Any]] = []
+        blue_players_raw: list[dict[str, Any]] = []
+        red_players_raw: list[dict[str, Any]] = []
         blue_pids: set[str] = set()
         red_pids: set[str] = set()
 
@@ -90,7 +127,7 @@ def extract_game_replay(
                 blue_pids.add(pid)
             else:
                 red_pids.add(pid)
-            # Sample positions every SAMPLE_INTERVAL_SEC using carry-forward/linear
+
             raw_pts = sorted(player_pos_raw.get(pid, []), key=lambda x: x[0])
             base_x, base_y = (500, 500) if side == "blue" else (14300, 14300)
             track: list[list[int]] = []
@@ -102,26 +139,76 @@ def extract_game_replay(
                     idx += 1
                 track.append([t_sec, cur_x, cur_y])
 
-            players_out.append({
+            # Build 30s per-player live statsTrack: [sec, k, d, a, cs, gold, dmg, xp, vis]
+            raw_st = sorted(player_stats_raw.get(pid, []), key=lambda x: x[0])
+            raw_g = sorted(player_gold_raw.get(pid, []), key=lambda x: x[0])
+            stats_track: list[list[int]] = []
+            st_idx = 0
+            g_idx = 0
+            cur_st = [0, 0, 0, 0, 500, 0, 0, 0]  # k, d, a, cs, gold, dmg, xp, vis
+            cur_g = 500
+            for t_sec in range(0, duration + 1, STATS_INTERVAL_SEC):
+                while st_idx < len(raw_st) and raw_st[st_idx][0] <= t_sec:
+                    s_row = raw_st[st_idx]
+                    cur_st = [s_row[1], s_row[2], s_row[3], s_row[4], s_row[5], s_row[6], s_row[7], s_row[8]]
+                    st_idx += 1
+                while g_idx < len(raw_g) and raw_g[g_idx][0] <= t_sec:
+                    cur_g = raw_g[g_idx][1]
+                    g_idx += 1
+                gold_val = max(cur_st[4], cur_g)
+                stats_track.append([t_sec, cur_st[0], cur_st[1], cur_st[2], cur_st[3], gold_val, cur_st[5], cur_st[6], cur_st[7]])
+
+            box = final_player_box.get(pid, {})
+            cs = int(box.get("cs", 0))
+            gold = int(box.get("gold", 0))
+            dmg = int(box.get("dmg", 0))
+            p_obj = {
                 "id": pid,
                 "name": (r["player_name"] or "").strip(),
                 "champ": (r["character_name"] or "").strip(),
+                "role": "Flex",
                 "side": side,
                 "teamId": r["team_id"],
-                "kills": player_kills[pid],
-                "deaths": player_deaths[pid],
+                "kills": int(box.get("kills", 0)),
+                "deaths": int(box.get("deaths", 0)),
+                "assists": int(box.get("assists", 0)),
+                "kp": round(float(box.get("kp", 0.0)), 1),
+                "cs": cs,
+                "csMin": round(cs / dur_min, 1),
+                "gold": gold,
+                "gpm": int(box.get("gpm", round(gold / dur_min))),
+                "dmg": dmg,
+                "dpm": int(box.get("dpm", round(dmg / dur_min))),
+                "dmgPct": round(float(box.get("dmgPct", 0.0)), 1),
+                "dmgTaken": int(box.get("dmgTaken", 0)),
+                "visionScore": round(float(box.get("visionScore", 0.0)), 1),
+                "vspm": round(float(box.get("vspm", 0.0)), 2),
+                "xp": int(box.get("xp", 0)),
+                "items": box.get("items", [])[:6],
                 "track": track,
-            })
+                "statsTrack": stats_track,
+            }
+            if side == "blue":
+                blue_players_raw.append(p_obj)
+            else:
+                red_players_raw.append(p_obj)
 
-        # Compute Blue - Red Gold Diff curve every 60s
-        gold_curve: list[dict[str, int]] = []
-        last_gold: dict[str, int] = {p["id"]: 500 for p in players_out}
-        gold_ptrs: dict[str, int] = {p["id"]: 0 for p in players_out}
-        gold_sorted: dict[str, list[tuple[int, int]]] = {
+        players_out = assign_5_roles(blue_players_raw) + assign_5_roles(red_players_raw)
+
+        # Build multi-metric progression curves every 60s (Gold, CS, XP, Damage)
+        gold_sorted = {
             p["id"]: sorted(player_gold_raw.get(p["id"], []), key=lambda x: x[0])
             for p in players_out
         }
-        for t_sec in range(0, duration + 1, GOLD_INTERVAL_SEC):
+        last_gold = {p["id"]: 500 for p in players_out}
+        gold_ptrs = {p["id"]: 0 for p in players_out}
+
+        full_snapshots.sort(key=lambda x: x[0])
+        snap_ptr = 0
+        cur_snap = {"bCs": 0, "rCs": 0, "bXp": 0, "rXp": 0, "bDmg": 0, "rDmg": 0}
+
+        curves: list[dict[str, int]] = []
+        for t_sec in range(0, duration + 1, CURVE_INTERVAL_SEC):
             for p in players_out:
                 pid = p["id"]
                 arr = gold_sorted[pid]
@@ -130,62 +217,20 @@ def extract_game_replay(
                     last_gold[pid] = arr[ptr][1]
                     ptr += 1
                 gold_ptrs[pid] = ptr
+            while snap_ptr < len(full_snapshots) and full_snapshots[snap_ptr][0] <= t_sec:
+                cur_snap = full_snapshots[snap_ptr][1]
+                snap_ptr += 1
             b_gold = sum(last_gold[pid] for pid in blue_pids)
             r_gold = sum(last_gold[pid] for pid in red_pids)
-            gold_curve.append({"sec": t_sec, "blueGold": b_gold, "redGold": r_gold, "diff": b_gold - r_gold})
-
-        # Automated post-match coaching report & improvement points
-        max_swing = 0
-        swing_min = 0
-        for i in range(1, len(gold_curve)):
-            delta = gold_curve[i]["diff"] - gold_curve[i - 1]["diff"]
-            if abs(delta) > abs(max_swing):
-                max_swing = delta
-                swing_min = gold_curve[i]["sec"] // 60
-
-        c9_side = "blue" if blue_id == CLOUD9_ID else "red"
-        c9_won = win_id == CLOUD9_ID
-        c9_kills = sum(1 for e in events_list if e["type"] == "kill" and e["side"] == c9_side)
-        opp_kills = sum(1 for e in events_list if e["type"] == "kill" and e["side"] != c9_side)
-        c9_drags = sum(1 for e in events_list if e["type"] == "dragon" and e["side"] == c9_side)
-        c9_grubs = sum(1 for e in events_list if e["type"] == "voidgrub" and e["side"] == c9_side)
-        c9_barons = sum(1 for e in events_list if e["type"] == "baron" and e["side"] == c9_side)
-        early_deaths_c9 = sum(1 for e in events_list if e["type"] == "kill" and e["side"] != c9_side and e["sec"] <= 900)
-
-        insights: list[str] = []
-        improvements: list[str] = []
-        insights.append(
-            f"{'Victory' if c9_won else 'Defeat'} for Cloud9 Kia ({c9_side.upper()} side) in {duration // 60}m {duration % 60:02d}s · Kills {c9_kills}–{opp_kills}."
-        )
-        insights.append(
-            f"Objective control: {c9_grubs} Voidgrubs, {c9_drags} Dragons, {c9_barons} Barons secured by Cloud9 Kia."
-        )
-        if swing_min > 0:
-            who_swung = blue_name if max_swing > 0 else red_name
-            insights.append(
-                f"Biggest momentum swing at {swing_min:02d}:00 ({'+' if max_swing > 0 else ''}{max_swing}g shift toward {who_swung})."
-            )
-
-        if early_deaths_c9 >= 4:
-            improvements.append(
-                f"Early-game vulnerability: Cloud9 Kia conceded {early_deaths_c9} kills before 15:00 — review pre-14m jungle tracking and river vision."
-            )
-        else:
-            improvements.append(
-                f"Disciplined early laning: only {early_deaths_c9} deaths before 15:00 — maintain tempo into mid-game setups."
-            )
-        if c9_grubs == 0:
-            improvements.append(
-                "Conceded all Voidgrubs — improve Top/Mid wave priority 45s before the 6:00 spawn window."
-            )
-        if c9_drags <= 1 and duration >= 1500:
-            improvements.append(
-                "Low Dragon control — set up bot-river wards 60s before spawn or force decisive cross-map Baron trades."
-            )
-        if not c9_won and swing_min > 0:
-            improvements.append(
-                f"Review VOD around {max(0, swing_min - 1):02d}:00–{swing_min + 1:02d}:00 where the decisive gold swing occurred."
-            )
+            curves.append({
+                "sec": t_sec,
+                "blueGold": b_gold,
+                "redGold": r_gold,
+                "diff": b_gold - r_gold,
+                "csDiff": cur_snap["bCs"] - cur_snap["rCs"],
+                "xpDiff": cur_snap["bXp"] - cur_snap["rXp"],
+                "dmgDiff": cur_snap["bDmg"] - cur_snap["rDmg"],
+            })
 
         replays.append({
             "id": f"{series_meta['series_id']}_g{cur_game_num}",
@@ -200,11 +245,8 @@ def extract_game_replay(
             "winnerSide": "blue" if win_id == blue_id else "red",
             "players": players_out,
             "events": events_list,
-            "goldCurve": gold_curve,
-            "report": {
-                "insights": insights,
-                "improvements": improvements,
-            },
+            "goldCurve": curves,
+            "report": {"insights": [], "improvements": []},
         })
 
     with zstandard.open(filepath, "rt", encoding="utf-8") as f:
@@ -227,8 +269,9 @@ def extract_game_replay(
                     last_sec = 0
                     player_pos_raw.clear()
                     player_gold_raw.clear()
-                    player_kills.clear()
-                    player_deaths.clear()
+                    player_stats_raw.clear()
+                    full_snapshots.clear()
+                    final_player_box.clear()
                     events_list = []
                     winner_id = ""
                     continue
@@ -244,7 +287,6 @@ def extract_game_replay(
                 if isinstance(actor, dict):
                     g = actor.get("game")
                     pid = str(actor.get("id") or "")
-                    side = actor.get("side") or ""
                     if pid and isinstance(g, dict):
                         pos = g.get("position")
                         if isinstance(pos, dict) and isinstance(pos.get("x"), (int, float)):
@@ -253,64 +295,107 @@ def extract_game_replay(
                         if isinstance(nw, (int, float)) and nw > 0:
                             player_gold_raw[pid].append((sec, int(nw)))
 
-                # Major timeline events
+                # Capture full-state snapshots for CS/XP/DMG curves + final player box scores
+                if ev.get("includesFullState"):
+                    st_games = (ev.get("seriesState") or {}).get("games") or []
+                    for sg in st_games:
+                        if int(sg.get("sequenceNumber") or 0) == cur_game_num:
+                            bCs = rCs = bXp = rXp = bDmg = rDmg = 0
+                            for st_team in sg.get("teams") or []:
+                                side = st_team.get("side") or ""
+                                for sp in st_team.get("players") or []:
+                                    spid = str(sp.get("id") or "")
+                                    uk = sp.get("unitKills") or []
+                                    cs = sum(int(u.get("count") or 0) for u in uk if u.get("unitName") in ("minion", "neutralMinion"))
+                                    xp = int(sp.get("experiencePoints") or 0)
+                                    dmg = int(sp.get("damageDealt") or 0)
+                                    if side == "blue":
+                                        bCs += cs; bXp += xp; bDmg += dmg
+                                    else:
+                                        rCs += cs; rXp += xp; rDmg += dmg
+                                    items_raw = ((sp.get("inventory") or {}).get("items")) or []
+                                    items_names = [it.get("name") for it in items_raw if it.get("name") and it.get("equipped")]
+                                    k_val = int(sp.get("kills") or 0)
+                                    d_val = int(sp.get("deaths") or 0)
+                                    a_val = int(sp.get("killAssistsGiven") or 0)
+                                    g_val = int(sp.get("totalMoneyEarned") or sp.get("netWorth") or 0)
+                                    v_val = int(round(float(sp.get("visionScore") or 0.0)))
+                                    player_stats_raw[spid].append((sec, k_val, d_val, a_val, cs, g_val, dmg, xp, v_val))
+                                    final_player_box[spid] = {
+                                        "kills": k_val,
+                                        "deaths": d_val,
+                                        "assists": a_val,
+                                        "kp": float(sp.get("killParticipation") or 0.0),
+                                        "cs": cs,
+                                        "gold": g_val,
+                                        "gpm": float(sp.get("moneyPerMinute") or 0.0),
+                                        "dmg": dmg,
+                                        "dpm": float(sp.get("damagePerMinute") or 0.0),
+                                        "dmgPct": float(sp.get("damagePercentage") or 0.0),
+                                        "dmgTaken": int(sp.get("damageTaken") or 0),
+                                        "visionScore": float(sp.get("visionScore") or 0.0),
+                                        "vspm": float(sp.get("visionScorePerMinute") or 0.0),
+                                        "xp": xp,
+                                        "items": items_names,
+                                    }
+                            full_snapshots.append((sec, {"bCs": bCs, "rCs": rCs, "bXp": bXp, "rXp": rXp, "bDmg": bDmg, "rDmg": rDmg}))
+                            break
+
                 if etype == "player-killed-player":
                     target = (ev.get("target") or {}).get("state") or {}
-                    killer_id = str(actor.get("id") or "")
-                    victim_id = str(target.get("id") or "")
                     killer_name = (actor.get("name") or "").strip()
                     victim_name = (target.get("name") or "").strip()
                     side = actor.get("side") or ""
                     pos = ((actor.get("game") or {}).get("position")) or {}
-                    if killer_id:
-                        player_kills[killer_id] += 1
-                    if victim_id:
-                        player_deaths[victim_id] += 1
                     events_list.append({
-                        "sec": sec,
-                        "type": "kill",
-                        "side": side,
-                        "actor": killer_name,
-                        "target": victim_name,
+                        "sec": sec, "type": "kill", "side": side,
+                        "actor": killer_name, "target": victim_name,
                         "label": f"{killer_name} eliminated {victim_name}",
-                        "x": int(pos.get("x", 7500)),
-                        "y": int(pos.get("y", 7500)),
+                        "x": int(pos.get("x", 7500)), "y": int(pos.get("y", 7500)),
                     })
-
                 elif etype in (
-                    "player-completed-slayDragon",
+                    "player-completed-slayInfernalDrake",
+                    "player-completed-slayMountainDrake",
+                    "player-completed-slayOceanDrake",
+                    "player-completed-slayCloudDrake",
+                    "player-completed-slayHextechDrake",
+                    "player-completed-slayChemtechDrake",
+                    "player-completed-slayElderDragon",
                     "player-completed-slayVoidGrub",
                     "player-completed-slayRiftHerald",
                     "player-completed-slayBaron",
                     "player-destroyed-tower",
                 ):
                     kind_map = {
-                        "player-completed-slayDragon": ("dragon", "Dragon"),
-                        "player-completed-slayVoidGrub": ("voidgrub", "Voidgrub"),
-                        "player-completed-slayRiftHerald": ("herald", "Rift Herald"),
-                        "player-completed-slayBaron": ("baron", "Baron Nashor"),
-                        "player-destroyed-tower": ("tower", "Tower"),
+                        "player-completed-slayInfernalDrake": ("dragon", "Infernal Drake", "infernal"),
+                        "player-completed-slayMountainDrake": ("dragon", "Mountain Drake", "mountain"),
+                        "player-completed-slayOceanDrake": ("dragon", "Ocean Drake", "ocean"),
+                        "player-completed-slayCloudDrake": ("dragon", "Cloud Drake", "cloud"),
+                        "player-completed-slayHextechDrake": ("dragon", "Hextech Drake", "hextech"),
+                        "player-completed-slayChemtechDrake": ("dragon", "Chemtech Drake", "chemtech"),
+                        "player-completed-slayElderDragon": ("dragon", "Elder Dragon", "elder"),
+                        "player-completed-slayVoidGrub": ("voidgrub", "Voidgrub", None),
+                        "player-completed-slayRiftHerald": ("herald", "Rift Herald", None),
+                        "player-completed-slayBaron": ("baron", "Baron Nashor", None),
+                        "player-destroyed-tower": ("tower", "Tower", None),
                     }
-                    ekind, ename = kind_map[etype]
+                    ekind, ename, drake_el = kind_map[etype]
                     actor_name = (actor.get("name") or "").strip()
                     side = actor.get("side") or ""
                     pos = ((actor.get("game") or {}).get("position")) or {}
-                    events_list.append({
-                        "sec": sec,
-                        "type": ekind,
-                        "side": side,
-                        "actor": actor_name,
-                        "label": f"{actor_name} secured {ename}",
-                        "x": int(pos.get("x", 7500)),
-                        "y": int(pos.get("y", 7500)),
-                    })
-
+                    ev_obj: dict[str, Any] = {
+                        "sec": sec, "type": ekind, "side": side,
+                        "actor": actor_name, "label": f"{actor_name} secured {ename}",
+                        "x": int(pos.get("x", 7500)), "y": int(pos.get("y", 7500)),
+                    }
+                    if drake_el:
+                        ev_obj["dragonType"] = drake_el
+                    events_list.append(ev_obj)
                 elif etype == "team-won-game":
                     winner_id = str(actor.get("id") or "")
                     clock = ((ev.get("target") or {}).get("state") or {}).get("clock") or {}
                     if isinstance(clock, dict) and isinstance(clock.get("currentSeconds"), (int, float)):
                         last_sec = min(last_sec, int(clock["currentSeconds"]))
-                    # Freeze game immediately on Nexus explosion — ignore post-game intermission!
                     flush_game()
                     in_game = False
                     if len(replays) >= max_games:
@@ -330,7 +415,6 @@ def main() -> None:
     ).resolve()
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    # Load games & rosters metadata for Cloud9 Kia
     games_by_series: dict[str, dict[int, dict[str, str]]] = collections.defaultdict(dict)
     with open(data_dir / "meta" / "games.csv", encoding="utf-8") as f:
         for row in csv.DictReader(f):
@@ -348,7 +432,6 @@ def main() -> None:
             if sid in games_by_series:
                 rosters_by_series_game[(sid, int(row["game_number"]))].append(row)
 
-    # Pick 6 most recent diverse Cloud9 Kia opponents (LCS 2026)
     c9_series: list[dict[str, str]] = []
     with open(data_dir / "lol" / "series.csv", encoding="utf-8") as f:
         for row in csv.DictReader(f):
@@ -370,22 +453,14 @@ def main() -> None:
     for s in selected:
         sid = s["series_id"]
         roster_map = {gnum: rosters_by_series_game[(sid, gnum)] for gnum in games_by_series[sid]}
-        print(f"Extracting replay: {s['scheduled_start'][:10]} | {s['event']} | {s['teams']} ...")
-        reps = extract_game_replay(
-            data_dir / s["file"],
-            s,
-            games_by_series[sid],
-            roster_map,
-            max_games=1,
+        print(f"Extracting deep replay: {s['scheduled_start'][:10]} | {s['teams']} ...")
+        all_replays.extend(
+            extract_game_replay(data_dir / s["file"], s, games_by_series[sid], roster_map, max_games=1)
         )
-        all_replays.extend(reps)
 
-    payload = {
-        "generatedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
-        "replays": all_replays,
-    }
+    payload = {"generatedAt": dt.datetime.now(dt.timezone.utc).isoformat(), "replays": all_replays}
     out_path.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
-    print(f"Saved {len(all_replays)} playable Cloud9 Kia replays -> {out_path} ({out_path.stat().st_size / 1024:.1f} KB)")
+    print(f"Saved {len(all_replays)} deep Cloud9 replays -> {out_path} ({out_path.stat().st_size / 1024:.1f} KB)")
 
 
 if __name__ == "__main__":
