@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Copy,
   Check,
   Printer,
   Download,
+  Upload,
   Lock,
   AlertTriangle,
   CheckCircle2,
@@ -11,6 +12,7 @@ import {
   ShieldAlert,
   Swords,
   Table2,
+  NotebookPen,
 } from 'lucide-react';
 import type { ChampionMeta, GameDraftState, Role, Side, TeamAnalytics } from '../types/warroom';
 import {
@@ -34,6 +36,7 @@ interface CoachBriefViewProps {
   currentGameIndex: number;
   champMap: Map<string, ChampionMeta>;
   onLoadFullDemo?: () => void;
+  onImportSeries?: (importedGames: GameDraftState[]) => void;
 }
 
 const ROLES: Role[] = ['Top', 'Jgl', 'Mid', 'Bot', 'Sup'];
@@ -49,11 +52,39 @@ export function CoachBriefView({
   currentGameIndex,
   champMap,
   onLoadFullDemo,
+  onImportSeries,
 }: CoachBriefViewProps) {
   const [copied, setCopied] = useState(false);
   const [selectedIdx, setSelectedIdx] = useState<number>(currentGameIndex);
+  const [importStatus, setImportStatus] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const curGame = games[selectedIdx] || games[currentGameIndex];
+  const noteKey = `fearless_warroom_note_${opponent.id}_g${curGame.gameNumber}`;
+  const [coachNote, setCoachNote] = useState<string>(() => {
+    try {
+      return localStorage.getItem(noteKey) || '';
+    } catch {
+      return '';
+    }
+  });
+
+  useEffect(() => {
+    try {
+      setCoachNote(localStorage.getItem(noteKey) || '');
+    } catch {
+      setCoachNote('');
+    }
+  }, [noteKey]);
+
+  const handleNoteChange = (val: string) => {
+    setCoachNote(val);
+    try {
+      localStorage.setItem(noteKey, val);
+    } catch {
+      // ignore storage quota errors
+    }
+  };
   const blueTeam = curGame.blueTeamId === c9.id ? c9 : opponent;
   const redTeam = curGame.redTeamId === c9.id ? c9 : opponent;
   const c9Side: Side = curGame.blueTeamId === c9.id ? 'blue' : 'red';
@@ -194,7 +225,10 @@ export function CoachBriefView({
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(markdown);
+      const fullMd = coachNote.trim()
+        ? `${markdown}\n\n## 5. Stage Coach Notes (Game ${curGame.gameNumber})\n${coachNote.trim()}\n`
+        : markdown;
+      await navigator.clipboard.writeText(fullMd);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -208,6 +242,7 @@ export function CoachBriefView({
       matchup: `${c9.name} vs ${opponent.name}`,
       gameNumber: curGame.gameNumber,
       c9Side,
+      coachNote: coachNote.trim(),
       winProbability: {
         blueTeam: blueTeam.name,
         blueProb: winProb.blueProb,
@@ -217,6 +252,7 @@ export function CoachBriefView({
       },
       banPriorityMatrix,
       burnedChampions: burnedList,
+      rawGames: games,
       seriesLedger: games.map((g) => ({
         gameNumber: g.gameNumber,
         blueBans: getGameBans(g, 'blue'),
@@ -232,6 +268,29 @@ export function CoachBriefView({
     a.download = `fearless-war-dossier-g${curGame.gameNumber}.json`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleImportJsonFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || '{}'));
+        if (Array.isArray(parsed.rawGames) && parsed.rawGames.length === 5 && onImportSeries) {
+          onImportSeries(parsed.rawGames);
+        }
+        if (typeof parsed.coachNote === 'string') {
+          handleNoteChange(parsed.coachNote);
+        }
+        setImportStatus(`Restored dossier (${file.name})`);
+        setTimeout(() => setImportStatus(null), 3500);
+      } catch {
+        setImportStatus('Invalid JSON dossier file');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
   };
 
   return (
@@ -294,7 +353,22 @@ export function CoachBriefView({
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#080E1A] px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-[#00AEEF] hover:text-white"
           >
             <Download className="h-4 w-4" />
-            JSON
+            Export JSON
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/json,.json"
+            onChange={handleImportJsonFile}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#080E1A] px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-emerald-400 hover:text-white"
+          >
+            <Upload className="h-4 w-4" />
+            Import JSON
           </button>
           <button
             type="button"
@@ -306,6 +380,12 @@ export function CoachBriefView({
           </button>
         </div>
       </div>
+
+      {importStatus && (
+        <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-2 font-mono-num text-xs font-bold text-emerald-300">
+          ✓ {importStatus}
+        </div>
+      )}
 
       {/* Section 1: Phase 1 & Phase 2 Ban Priority Matrix */}
       <section className="glass-card rounded-2xl p-5">
@@ -704,6 +784,23 @@ export function CoachBriefView({
           </div>
         </div>
       </div>
+      {/* Section 5: Persisted Stage Coach Notes (Closed-Loop Write-Back) */}
+      <section className="glass-card rounded-2xl p-5">
+        <div className="mb-2.5 flex items-center justify-between">
+          <h3 className="flex items-center gap-2 font-display text-base font-bold tracking-wide text-white uppercase">
+            <NotebookPen className="h-4 w-4 text-[#00AEEF]" />
+            6. Stage Coach Notes — Game {curGame.gameNumber} (Auto-Saved &amp; Included in Export)
+          </h3>
+          <span className="font-mono-num text-[10px] text-emerald-400">LOCALSTORAGE SYNC · ON</span>
+        </div>
+        <textarea
+          value={coachNote}
+          onChange={(e) => handleNoteChange(e.target.value)}
+          rows={3}
+          placeholder={`Write between-game tactical reminders for Cloud9 Kia vs ${opponent.name} (Game ${curGame.gameNumber}) — saved automatically and included in Copy MD & Export JSON...`}
+          className="w-full rounded-xl border border-slate-700/80 bg-[#080E1A] p-3 text-xs text-slate-100 placeholder:text-slate-500 focus:border-[#00AEEF] focus:outline-none"
+        />
+      </section>
     </div>
   );
 }

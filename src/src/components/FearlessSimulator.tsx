@@ -49,6 +49,7 @@ interface FearlessSimulatorProps {
   onAutoStep: () => void;
   onLoadGame4Scenario: () => void;
   onLoadFullDemo: () => void;
+  onTestAdGuardrail?: () => void;
 }
 
 const ROLE_FILTERS: ('ALL' | Role)[] = ['ALL', 'Top', 'Jgl', 'Mid', 'Bot', 'Sup'];
@@ -111,10 +112,12 @@ export function FearlessSimulator({
   onAutoStep,
   onLoadGame4Scenario,
   onLoadFullDemo,
+  onTestAdGuardrail,
 }: FearlessSimulatorProps) {
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'ALL' | Role>('ALL');
   const [lastActionMsg, setLastActionMsg] = useState<string | null>(null);
+  const [guardrailAlert, setGuardrailAlert] = useState<string | null>(null);
 
   const currentGame = games[currentGameIndex];
   const blueTeam = currentGame.blueTeamId === c9.id ? c9 : opponent;
@@ -141,12 +144,33 @@ export function FearlessSimulator({
   );
 
   const handleSelectChamp = (champName: string) => {
+    setGuardrailAlert(null);
     if (activeStep) {
       const teamName = activeStep.side === 'blue' ? blueTeam.name : redTeam.name;
       const verb = activeStep.kind === 'ban' ? 'banned' : 'picked';
       setLastActionMsg(`${teamName} ${verb} ${champName} (${activeStep.label})`);
     }
     onCommitAction(champName);
+  };
+
+  const handleBlockedClick = (champName: string, isBurned: boolean) => {
+    if (isBurned) {
+      let pickedInGame = 1;
+      for (let i = 0; i < currentGameIndex; i++) {
+        const g = games[i];
+        if (g && DRAFT_SEQUENCE.some((s) => s.kind === 'pick' && g.actions[s.index] === champName)) {
+          pickedInGame = g.gameNumber;
+          break;
+        }
+      }
+      setGuardrailAlert(
+        `GUARDRAIL BLOCKED [FEARLESS_PICK_LOCKOUT]: ${champName} was picked in Game ${pickedInGame} — permanently locked out for Games ${pickedInGame + 1}–5.`,
+      );
+    } else {
+      setGuardrailAlert(
+        `GUARDRAIL BLOCKED [ACTIVE_DRAFT_LOCK]: ${champName} is already banned or picked in Game ${currentGame.gameNumber}.`,
+      );
+    }
   };
 
   const enemyPinch = useMemo(
@@ -210,6 +234,23 @@ export function FearlessSimulator({
           </span>
         )}
       </div>
+
+      {/* Live Deterministic Guardrail Trigger Banner */}
+      {guardrailAlert && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/50 bg-rose-950/35 px-4 py-2.5 text-xs text-rose-200">
+          <div className="flex items-center gap-2 font-mono-num font-semibold">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
+            <span>{guardrailAlert}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setGuardrailAlert(null)}
+            className="rounded px-2 py-0.5 text-[10px] font-bold text-rose-300 hover:bg-rose-500/20"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Top Series Bar */}
       <div className="glass-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3">
@@ -276,6 +317,22 @@ export function FearlessSimulator({
             <Undo2 className="h-3.5 w-3.5" />
             Undo
           </button>
+          {onTestAdGuardrail && (
+            <button
+              type="button"
+              onClick={() => {
+                onTestAdGuardrail();
+                setGuardrailAlert(
+                  'GUARDRAIL FIRED [COMP_BALANCE_AUDITOR]: 100% Heavy AD composition detected — Opponent can stack Plated Steelcaps & Armor!',
+                );
+              }}
+              title="Demonstrate deterministic Heavy-AD Comp Auditor guardrail live"
+              className="inline-flex items-center gap-1 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-bold text-rose-300 transition hover:bg-rose-500/20"
+            >
+              <AlertTriangle className="h-3.5 w-3.5" />
+              Test Guardrail
+            </button>
+          )}
           <button
             type="button"
             onClick={onResetCurrentGame}
@@ -503,12 +560,21 @@ export function FearlessSimulator({
                   <button
                     key={c.name}
                     type="button"
-                    disabled={disabled}
-                    onClick={() => handleSelectChamp(c.name)}
-                    title={`${c.name} (${c.roles.join('/')}) · ${Math.round(c.presence * 100)}% pro presence`}
+                    onClick={() => {
+                      if (isBurned || usedInCurrent.has(c.name)) {
+                        handleBlockedClick(c.name, isBurned);
+                      } else if (activeStep) {
+                        handleSelectChamp(c.name);
+                      }
+                    }}
+                    title={
+                      isBurned
+                        ? `${c.name} — FEARLESS LOCKED (click to inspect guardrail)`
+                        : `${c.name} (${c.roles.join('/')}) · ${Math.round(c.presence * 100)}% pro presence`
+                    }
                     className={`group flex flex-col items-center rounded-xl p-1.5 transition ${
                       disabled
-                        ? 'cursor-not-allowed opacity-60'
+                        ? 'cursor-not-allowed opacity-65 hover:bg-rose-500/10'
                         : 'hover:bg-[#00AEEF]/15'
                     }`}
                   >

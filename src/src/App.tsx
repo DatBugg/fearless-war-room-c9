@@ -236,6 +236,34 @@ export function App() {
     setCurrentGameIndex(3);
   };
 
+  /** Loads a 4-AD Blue draft in Game 1 to demonstrate the deterministic Comp Balance Auditor guardrail live */
+  const handleTestAdGuardrail = () => {
+    const fresh = buildEmptySeries(c9.id, opponent.id, c9Side);
+    const g1 = fresh[0];
+    // Phase 1 Bans
+    g1.actions[0] = 'Azir';
+    g1.actions[1] = 'Orianna';
+    g1.actions[2] = 'Rumble';
+    g1.actions[3] = 'Ahri';
+    g1.actions[4] = 'Taliyah';
+    g1.actions[5] = 'Viktor';
+    // Deliberate 100% Heavy-AD picks for Blue side (triggers Comp Auditor Danger Guardrail!)
+    g1.actions[6] = 'Vi';
+    g1.actions[7] = 'Maokai';
+    g1.actions[8] = 'Syndra';
+    g1.actions[9] = 'Renekton';
+    g1.actions[10] = 'Ezreal';
+    g1.actions[11] = 'Rakan';
+    g1.actions[12] = 'K\'Sante';
+    g1.actions[13] = 'Braum';
+    g1.actions[14] = 'Varus';
+    g1.actions[15] = 'Nautilus';
+    g1.actions[16] = 'Kai\'Sa';
+    g1.actions[17] = 'Yone';
+    setGames(fresh);
+    setCurrentGameIndex(0);
+  };
+
   /** Populates realistic Games 1-3 from both teams' actual GRID pools so judges see Game 4 Fearless Pinch immediately */
   const handleLoadGame4Scenario = () => {
     const fresh = buildEmptySeries(c9.id, opponent.id, c9Side);
@@ -351,6 +379,7 @@ export function App() {
                 onAutoStep={handleAutoStep}
                 onLoadGame4Scenario={handleLoadGame4Scenario}
                 onLoadFullDemo={handleLoadFullDemo}
+                onTestAdGuardrail={handleTestAdGuardrail}
               />
             )}
             {activeTab === 'replay' && <MatchReplayPlayer replays={replays} />}
@@ -362,6 +391,7 @@ export function App() {
                 currentGameIndex={currentGameIndex}
                 champMap={champMap}
                 onLoadFullDemo={handleLoadFullDemo}
+                onImportSeries={(imported) => setGames(imported)}
               />
             )}
           </motion.div>
