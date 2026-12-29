@@ -1,0 +1,26 @@
+{
+  "generatedAt": "2026-12-29T15:08:15.362Z",
+  "dataset": {
+    "seriesCount": 728,
+    "gamesCount": 1698,
+    "opponentsBenchmarked": 43,
+    "simulatedGames": 172,
+    "simulatedDraftSteps": 3440
+  },
+  "latencyMs": {
+    "p50": 0.031,
+    "p95": 0.267,
+    "p99": 0.337
+  },
+  "baselineNaiveWr": {
+    "comfortMatchPct": 23.7,
+    "balancedCompPct": 37.5,
+    "gridSynergyDuos": 3
+  },
+  "fearlessWarRoom": {
+    "comfortMatchPct": 72.4,
+    "balancedCompPct": 98,
+    "gridSynergyDuos": 113,
+    "illegalBurnViolations": 0
+  }
+}

@@ -1,4 +1,4 @@
-import { Home, Shield, Swords, FileText, ArrowLeftRight, PlayCircle } from 'lucide-react';
+import { Home, Shield, Swords, FileText, ArrowLeftRight, PlayCircle, Cpu } from 'lucide-react';
 import type { Side, TeamAnalytics, WarRoomData } from '../types/warroom';
 
 export type WarRoomTab = 'home' | 'dossier' | 'simulator' | 'replay' | 'brief';
@@ -16,6 +16,7 @@ interface TacticalHeaderProps {
   onRegionFilterChange: (region: string) => void;
   onToggleSide: () => void;
   onTabChange: (tab: WarRoomTab) => void;
+  onOpenUnderTheHood: () => void;
 }
 
 const REGIONS = ['ALL', 'LCS', 'LCK', 'LEC', 'LTA North', 'LTA South'];
@@ -33,6 +34,7 @@ export function TacticalHeader({
   onRegionFilterChange,
   onToggleSide,
   onTabChange,
+  onOpenUnderTheHood,
 }: TacticalHeaderProps) {
   const filteredOpponents = data.teams.filter(
     (t) => t.id !== c9.id && (regionFilter === 'ALL' || t.region === regionFilter),
@@ -183,6 +185,16 @@ export function TacticalHeader({
               </option>
             ))}
           </select>
+
+          <button
+            type="button"
+            onClick={onOpenUnderTheHood}
+            title="Inspect deterministic guardrails, latency & GRID telemetry"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 font-mono-num text-[11px] font-bold text-emerald-300 transition hover:bg-emerald-500/20"
+          >
+            <Cpu className="h-3.5 w-3.5" />
+            <span className="hidden 2xl:inline">Under the Hood</span>
+          </button>
         </div>
       </div>
     </header>

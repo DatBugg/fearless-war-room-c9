@@ -9,6 +9,7 @@ import {
   getFearlessBurnedSet,
 } from './engine/fearlessEngine';
 import { TacticalHeader, type WarRoomTab } from './components/TacticalHeader';
+import { UnderTheHoodDrawer } from './components/UnderTheHoodDrawer';
 import { OverviewHome } from './components/OverviewHome';
 import { OpponentDossier } from './components/OpponentDossier';
 import { FearlessSimulator } from './components/FearlessSimulator';
@@ -31,6 +32,8 @@ export function App() {
   const [activeTab, setActiveTab] = useState<WarRoomTab>('home');
   const [games, setGames] = useState<GameDraftState[]>([]);
   const [currentGameIndex, setCurrentGameIndex] = useState<number>(0);
+  const [hoodOpen, setHoodOpen] = useState<boolean>(false);
+  const [lastEvalMs, setLastEvalMs] = useState<number>(0.42);
 
   useEffect(() => {
     Promise.all([
@@ -179,6 +182,7 @@ export function App() {
     const redTeam = cur.redTeamId === c9.id ? c9 : opponent;
     const acting = step.side === 'blue' ? blueTeam : redTeam;
     const other = step.side === 'blue' ? redTeam : blueTeam;
+    const t0 = performance.now();
     const recs = computeDraftRecommendations(
       step,
       cur,
@@ -188,6 +192,7 @@ export function App() {
       data.champions,
       champMap,
     );
+    setLastEvalMs(Math.max(0.05, performance.now() - t0));
     if (recs[0]) handleCommitAction(recs[0].champ);
   };
 
@@ -286,6 +291,16 @@ export function App() {
           setActiveTab(tab);
           window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
         }}
+        onOpenUnderTheHood={() => setHoodOpen(true)}
+      />
+
+      <UnderTheHoodDrawer
+        open={hoodOpen}
+        onClose={() => setHoodOpen(false)}
+        data={data}
+        burnedCount={burnedSet.size}
+        currentGameNumber={currentGameIndex + 1}
+        lastEvalMs={lastEvalMs}
       />
 
       <main className="mx-auto max-w-[1480px] px-4 pt-5 sm:px-6">
