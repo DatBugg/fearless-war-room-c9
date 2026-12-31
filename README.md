@@ -4,7 +4,7 @@
 >
 > **Live 1-Click Demo (0 login, 0 API keys):** https://datbugg.github.io/fearless-war-room-c9/
 > **Judge Evaluation Guide (1 / 5 / 15 min):** [JUDGES.md](JUDGES.md)
-> **JetBrains Air + Junie Case Study:** [AI_SHOWCASE.md](AI_SHOWCASE.md) · **Junie PR:** [#1](https://github.com/DatBugg/fearless-war-room-c9/pull/1)
+> **JetBrains Air + Junie Case Study:** [AI_SHOWCASE.md](AI_SHOWCASE.md) · **Junie PRs:** [#1](https://github.com/DatBugg/fearless-war-room-c9/pull/1) · [#2](https://github.com/DatBugg/fearless-war-room-c9/pull/2)
 
 ## What It Solves
 Professional League of Legends coaching staffs face two compounding bottlenecks in **Fearless Draft Bo3/Bo5** series:
@@ -45,7 +45,7 @@ Run `node benchmarks/run_benchmark.mjs` to reproduce across all **43 pro opponen
 | **Illegal Fearless Burn Violations** | N/A | **0 (0%)** | **100% invariant** |
 | **Decision Latency (`p50 / p95 / p99`)** | — | **0.031 ms / 0.267 ms / 0.337 ms** | **Sub-millisecond** |
 
-Automated test suite: **`10/10` Vitest tests passing** (`cd src && npm test`).
+Automated test suite: **`17/17` Vitest tests passing** (`cd src && npm test`).
 
 ## Guardrails & Honest Limits
 - **100% Deterministic Core (Zero Hallucinations):** Every recommendation, lockout, comp warning, and Win Probability delta is computed deterministically from GRID data in pure TypeScript (`0` LLM calls at draft time), inspectable live via the **`Under the Hood`** drawer.
@@ -63,7 +63,7 @@ cd ../stl-hackathon-2026-grid-starter && git sparse-checkout set meta lol && cd 
 uv run --with zstandard python pipeline/ingest_grid.py
 uv run --with zstandard python pipeline/extract_replays.py
 
-# 3. Run unit tests (10/10 Vitest), benchmark, & launch the web app
+# 3. Run unit tests (17/17 Vitest), benchmark, & launch the web app
 cd src && npm install && npm test && npm run dev
 # In another shell:
 node benchmarks/run_benchmark.mjs

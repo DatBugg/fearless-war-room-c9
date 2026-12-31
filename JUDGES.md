@@ -2,7 +2,7 @@
 
 > **Live Zero-Install Demo (0 login, 0 API keys):** https://datbugg.github.io/fearless-war-room-c9/
 > **Public Repository:** https://github.com/DatBugg/fearless-war-room-c9
-> **JetBrains Air + Junie Case Study:** [AI_SHOWCASE.md](AI_SHOWCASE.md) · **Junie PR:** [#1](https://github.com/DatBugg/fearless-war-room-c9/pull/1)
+> **JetBrains Air + Junie Case Study:** [AI_SHOWCASE.md](AI_SHOWCASE.md) · **Junie PRs:** [#1](https://github.com/DatBugg/fearless-war-room-c9/pull/1) · [#2](https://github.com/DatBugg/fearless-war-room-c9/pull/2)
 
 ---
 
@@ -35,7 +35,7 @@
 Run our automated unit tests and reproducible 172-game benchmark in 2 commands:
 
 ```bash
-# 1. Run deterministic Fearless engine test suite (10/10 Vitest)
+# 1. Run deterministic Fearless engine test suite (17/17 Vitest)
 cd src && npm install && npm test
 
 # 2. Run reproducible 172-game Bo5 benchmark (3,440 draft steps vs. Naive WR Baseline)
@@ -44,7 +44,7 @@ cd .. && node benchmarks/run_benchmark.mjs
 
 ### Key Source Files for Code Inspection
 - **Core Deterministic Engine:** `src/src/engine/fearlessEngine.ts` (20-step FSM, Fearless lockout, 5-factor Win Probability, Comp Auditor, Role Pinching, Coach Brief generator)
-- **Unit Tests (incl. JetBrains Air + Junie PR #1 coverage):** `src/src/engine/fearlessEngine.test.ts`
+- **Unit Tests (incl. JetBrains Air + Junie PR #1 & PR #2 coverage):** `src/src/engine/fearlessEngine.test.ts`
 - **Live 2D Replay & 1v1 Duel Inspector:** `src/src/components/MatchReplayPlayer.tsx`
 - **GRID Ingestion & Deep Replay Extractors:** `pipeline/ingest_grid.py` & `pipeline/extract_replays.py`
 - **Reproducible Benchmark Suite:** `benchmarks/run_benchmark.mjs` & `benchmarks/results.json`

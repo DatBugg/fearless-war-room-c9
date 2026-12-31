@@ -27,7 +27,9 @@ Building a full-stack esports telemetry platform + interactive 2D replay engine 
    - Iterated rapidly from functional prototype → **Riot Data Dragon `16.24.1` champion portraits & splash art** → **broadcast color-graded Summoner's Rift tactical map** (`feColorMatrix` obsidian-sapphire styling) → **recall-aware fading comet-tail player pathing** (auto-breaking trails on `> 2,800`-unit Recall/Teleport jumps) → **live objective respawn timers** and **dynamic timestamped Coach Calls**.
 4. **JetBrains Tooling Integration (JetBrains Air Cloud + AI Coding Agent Junie):**
    - Connected `DatBugg/fearless-war-room-c9` directly to **JetBrains Air** (`air.jetbrains.cloud`) via the official JetBrains Air GitHub App with zero local IDE overhead.
-   - Delegated real feature + test engineering to **Junie** (`Add Replay Keyboard Shortcuts and Forecast Edge-Case Tests`: adding `Space` / `ArrowLeft` / `ArrowRight` / `R` playback controls to `MatchReplayPlayer.tsx` + edge-case Vitest specs for `forecastMatchEvolution`, verified via `npm test && npm run build`).
+   - Delegated iterative feature + invariant test engineering directly to **Junie**:
+     - **PR #1** ([`pull/1`](https://github.com/DatBugg/fearless-war-room-c9/pull/1)): `Add Replay Keyboard Shortcuts and Forecast Edge-Case Tests` (`Space` / `ArrowLeft` / `ArrowRight` / `R` playback controls in `MatchReplayPlayer.tsx` + edge-case Vitest specs for `forecastMatchEvolution`).
+     - **PR #2** ([`pull/2`](https://github.com/DatBugg/fearless-war-room-c9/pull/2)): `test: add Bo5 Fearless invariants and guardrail regression specs` (+78 lines in `fearlessEngine.test.ts` verifying full 20-slot tournament FSM, multi-game Bo5 Games 1–5 Fearless lockout with side swaps, and parameterized recommendation safety across Phase 1/2 bans & picks — bringing the suite to **17/17 passing Vitest tests**).
 
 ![JetBrains Air running Junie cloud task on FEARLESS WAR ROOM](docs/jetbrains-air-junie.png)
 
@@ -40,5 +42,5 @@ Building a full-stack esports telemetry platform + interactive 2D replay engine 
   - **98.0%** Balanced Composition Rate vs. 37.5% Naive Baseline (**+60.5 pp**).
   - **113** Proven GRID Synergy Duos activated vs. 3 Baseline (**37.7×**).
   - **0.031 ms p50 / 0.267 ms p95** deterministic decision latency with **\$0 runtime API cost** and **0%** Fearless burn violations.
-- **Automated Verification:** **10/10 Vitest unit tests passing** (`cd src && npm test`), including Junie's **PR #1** ([github.com/DatBugg/fearless-war-room-c9/pull/1](https://github.com/DatBugg/fearless-war-room-c9/pull/1)).
+- **Automated Verification:** **17/17 Vitest unit tests passing** (`cd src && npm test`), including Junie's **PR #1** ([pull/1](https://github.com/DatBugg/fearless-war-room-c9/pull/1)) and **PR #2** ([pull/2](https://github.com/DatBugg/fearless-war-room-c9/pull/2)).
 - **Strict License Compliance:** Automated `.gitignore` + `git ls-files` guardrails ensure zero raw `.zst`, `.jsonl`, or `meta/` files ever touch Git history.
