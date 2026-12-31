@@ -10,6 +10,8 @@ import {
   generateCoachBriefMarkdown,
   getActiveStep,
   getFearlessBurnedSet,
+  getGameBans,
+  getGamePicks,
 } from './fearlessEngine';
 import type { ChampionMeta, TeamAnalytics } from '../types/warroom';
 
@@ -95,6 +97,82 @@ const MOCK_OPP: TeamAnalytics = {
 };
 
 describe('fearlessEngine', () => {
+  it('preserves every tournament draft slot, side, phase, and label', () => {
+    const slots = [
+      ['blue', 'ban', 'BB1', 1], ['red', 'ban', 'RB1', 1],
+      ['blue', 'ban', 'BB2', 1], ['red', 'ban', 'RB2', 1],
+      ['blue', 'ban', 'BB3', 1], ['red', 'ban', 'RB3', 1],
+      ['blue', 'pick', 'B1', 1], ['red', 'pick', 'R1', 1],
+      ['red', 'pick', 'R2', 1], ['blue', 'pick', 'B2', 1],
+      ['blue', 'pick', 'B3', 1], ['red', 'pick', 'R3', 1],
+      ['red', 'ban', 'RB4', 2], ['blue', 'ban', 'BB4', 2],
+      ['red', 'ban', 'RB5', 2], ['blue', 'ban', 'BB5', 2],
+      ['red', 'pick', 'R4', 2], ['blue', 'pick', 'B4', 2],
+      ['blue', 'pick', 'B5', 2], ['red', 'pick', 'R5', 2],
+    ];
+    expect(DRAFT_SEQUENCE.map(({ index, side, kind, label, phase }) => [index, side, kind, label, phase]))
+      .toEqual(slots.map((slot, index) => [index, ...slot]));
+  });
+
+  it('tracks independent games, active slots, and side-specific picks and bans', () => {
+    const game = createEmptyGame(1, 'blue', 'red');
+    const other = createEmptyGame(2, 'red', 'blue');
+    expect(game).toEqual({ gameNumber: 1, blueTeamId: 'blue', redTeamId: 'red', actions: Array(20).fill(null) });
+    for (let i = 0; i < 20; i++) {
+      expect(getActiveStep(game)).toEqual(DRAFT_SEQUENCE[i]);
+      game.actions[i] = `champ-${i}`;
+    }
+    expect(getActiveStep(game)).toBeNull();
+    expect(other.actions).toEqual(Array(20).fill(null));
+    expect(getGamePicks(game, 'blue')).toEqual(['champ-6', 'champ-9', 'champ-10', 'champ-17', 'champ-18']);
+    expect(getGamePicks(game, 'red')).toEqual(['champ-7', 'champ-8', 'champ-11', 'champ-16', 'champ-19']);
+    expect(getGameBans(game, 'blue')).toEqual(['champ-0', 'champ-2', 'champ-4', 'champ-13', 'champ-15']);
+    expect(getGameBans(game, 'red')).toEqual(['champ-1', 'champ-3', 'champ-5', 'champ-12', 'champ-14']);
+    game.actions[3] = null;
+    expect(getActiveStep(game)).toEqual(DRAFT_SEQUENCE[3]);
+    expect(getGameBans(game, 'red')).not.toContain('champ-3');
+  });
+
+  it('accumulates only both sides’ prior picks throughout a Bo5, regardless of side swaps', () => {
+    const games = Array.from({ length: 5 }, (_, i) => {
+      const game = createEmptyGame(i + 1, i % 2 ? 'red' : 'blue', i % 2 ? 'blue' : 'red');
+      DRAFT_SEQUENCE.forEach((step) => {
+        game.actions[step.index] = `${step.kind}-${i}-${step.index}`;
+      });
+      return game;
+    });
+    for (let current = 0; current < 5; current++) {
+      const expected = games.slice(0, current).flatMap((game) =>
+        DRAFT_SEQUENCE.filter((step) => step.kind === 'pick').map((step) => game.actions[step.index]!),
+      );
+      const burned = getFearlessBurnedSet(games, current);
+      expect(burned).toEqual(new Set(expected));
+      expect(burned.size).toBe(current * 10);
+    }
+    games[0].actions[6] = null;
+    games[1].actions[7] = games[0].actions[7];
+    const burned = getFearlessBurnedSet(games, 2);
+    expect(burned.size).toBe(18);
+    expect(burned.has('pick-0-6')).toBe(false);
+  });
+
+  it.each([0, 6, 12, 19])('never recommends unavailable champions at draft slot %i', (slot) => {
+    const prior = createEmptyGame(1, 'blue', 'red');
+    prior.actions[0] = 'Yone';
+    prior.actions[6] = 'Vi';
+    prior.actions[7] = 'Azir';
+    const game = createEmptyGame(2, 'red', 'blue');
+    game.actions[0] = 'Orianna';
+    game.actions[6] = 'Ezreal';
+    const burned = getFearlessBurnedSet([prior, game], 1);
+    const recommendations = computeDraftRecommendations(DRAFT_SEQUENCE[slot], game, burned, MOCK_C9, MOCK_OPP, MOCK_CHAMPS, CHAMP_MAP);
+    const names = recommendations.map((r) => r.champ);
+    expect(names).toContain('Yone');
+    for (const name of ['Vi', 'Azir', 'Orianna', 'Ezreal']) expect(names).not.toContain(name);
+    expect(recommendations.every((r) => r.kind === DRAFT_SEQUENCE[slot].kind)).toBe(true);
+    const exhausted = computeDraftRecommendations(DRAFT_SEQUENCE[slot], game, new Set(MOCK_CHAMPS.map((c) => c.name)), MOCK_C9, MOCK_OPP, MOCK_CHAMPS, CHAMP_MAP);
+    expect(exhausted).toEqual([]);
+  });
   it('enforces official 20-step LoL Esports tournament draft sequence', () => {
     expect(DRAFT_SEQUENCE).toHaveLength(20);
     expect(DRAFT_SEQUENCE[0]).toMatchObject({ side: 'blue', kind: 'ban', label: 'BB1' });
